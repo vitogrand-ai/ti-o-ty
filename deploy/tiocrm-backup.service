@@ -1,0 +1,18 @@
+# Разовый запуск бэкапа Ти-О-Ту CRM (дамп БД + uploads).
+# Запускается таймером tiocrm-backup.timer, вручную:
+#   sudo systemctl start tiocrm-backup
+# Логи:  journalctl -u tiocrm-backup -n 50
+[Unit]
+Description=Бэкап Ти-О-Ту CRM (БД + загрузки)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Дампы содержат персональные данные клиентов — снимаем и храним от root.
+User=root
+# Реквизиты БД скрипт достаёт из /etc/tiocrm/api.env сам.
+# Офсайт-выгрузка (BACKUP_S3_BUCKET и креды Object Storage) — в отдельном файле;
+# знака «-» достаточно, чтобы его отсутствие не ломало локальный бэкап.
+EnvironmentFile=-/etc/tiocrm/backup.env
+ExecStart=/opt/tiocrm/deploy/backup-db.sh

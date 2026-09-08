@@ -1,0 +1,465 @@
+/**
+ * Программа лояльности «Клуб Ти-О-Ту»: бонусные счета клиентов, списание в
+ * счёт заказа, рефералы, ручные корректировки и параметры программы.
+ *
+ * Списание проводится двойной записью в одной транзакции БД:
+ * Payment(method: BONUS) + LoyaltyTxn(REDEEM). Благодаря этому суммы сделки
+ * (paidTotal/dueTotal) считаются как раньше, а базой кэшбэка остаются только
+ * оплаты живыми деньгами.
+ */
+import {
+  LOYALTY_LEVEL_LABELS,
+  type LoyaltyLevel,
+  SETTING_KEYS,
+  dealAmount,
+  loyaltyAdjustInput,
+  loyaltyJoinInput,
+  loyaltyRedeemInput,
+  loyaltyReferralInput,
+  loyaltyReviewInput,
+  loyaltySettings,
+  maxRedeem,
+  nextLevelProgress,
+  normalizePhone,
+  npsInput,
+} from "@crmbase/shared";
+import { zValidator } from "@hono/zod-validator";
+import { Hono } from "hono";
+import type { AuthUser } from "../auth";
+import {
+  requireAuth,
+  requireManager,
+  requireRole,
+  requireStaff,
+} from "../auth";
+import { prisma } from "../db";
+import {
+  credit,
+  ensureAccount,
+  expireBatches,
+  getLoyaltySettings,
+  redeem,
+} from "../lib/loyalty";
+import { serialize } from "../lib/serialize";
+
+export const loyalty = new Hono();
+
+loyalty.use("*", requireAuth, requireStaff);
+
+/** Сводка по счёту клиента: баланс, уровень, прогресс, история. */
+loyalty.get("/accounts/:clientId", async (c) => {
+  const clientId = c.req.param("clientId");
+  const cfg = await getLoyaltySettings();
+  const account = await prisma.loyaltyAccount.findUnique({
+    where: { clientId },
+    include: {
+      txns: { orderBy: { createdAt: "desc" }, take: 100 },
+      referredBy: { select: { referralCode: true, clientId: true } },
+    },
+  });
+  if (!account) return c.json({ enrolled: false, settings: cfg });
+
+  const lifetime = Number(account.lifetimeSpend);
+  const level = account.level as LoyaltyLevel;
+  // Ближайшая партия к сгоранию — о ней предупреждаем клиента
+  const nextExpiry = await prisma.loyaltyTxn.findFirst({
+    where: {
+      accountId: account.id,
+      remaining: { gt: 0 },
+      expiresAt: { gt: new Date() },
+    },
+    orderBy: { expiresAt: "asc" },
+    select: { remaining: true, expiresAt: true },
+  });
+
+  return c.json(
+    serialize({
+      enrolled: true,
+      account,
+      levelLabel: LOYALTY_LEVEL_LABELS[level] ?? level,
+      progress: nextLevelProgress(lifetime, cfg),
+      // Ставка кэшбэка единая для всех — уровень на неё не влияет
+      rate: cfg.cashbackPct,
+      nextExpiry,
+      settings: cfg,
+    }),
+  );
+});
+
+/** Вступление в программу: счёт, промокод, приветственные баллы. */
+loyalty.post("/accounts", zValidator("json", loyaltyJoinInput), async (c) => {
+  const { clientId, referralCode, welcomeBonus } = c.req.valid("json");
+  const user = c.get("user") as AuthUser | undefined;
+  const cfg = await getLoyaltySettings();
+  // Приветственные баллы вписывает админ (пресет или своя сумма);
+  // не указал — берём значение из настроек программы.
+  const welcome = welcomeBonus ?? cfg.welcomeBonus;
+
+  const client = await prisma.client.findUnique({
+    where: { id: clientId },
+    select: { id: true, phoneNorm: true },
+  });
+  if (!client) return c.json({ error: "Клиент не найден" }, 404);
+
+  const existing = await prisma.loyaltyAccount.findUnique({
+    where: { clientId },
+  });
+  if (existing) return c.json({ error: "Клиент уже в программе" }, 409);
+
+  const result = await prisma.$transaction(async (tx) => {
+    const account = await ensureAccount(clientId, tx);
+
+    // Приветственные баллы — один раз на клиента
+    if (welcome > 0) {
+      await credit(tx, {
+        accountId: account.id,
+        type: "WELCOME",
+        amount: welcome,
+        ttlDays: cfg.welcomeTtlDays,
+        note: "Приветственные баллы",
+        author: user?.name ?? null,
+        cfg,
+      });
+    }
+
+    // Реферальный промокод: приглашённому — скидка на первый заказ,
+    // пригласившему — бонусы после того, как друг заберёт этот заказ.
+    const code = (referralCode ?? "").trim().toUpperCase();
+    if (code) {
+      const inviter = await tx.loyaltyAccount.findUnique({
+        where: { referralCode: code },
+        include: { client: { select: { phoneNorm: true } } },
+      });
+      const selfInvite =
+        inviter &&
+        (inviter.clientId === clientId ||
+          (!!client.phoneNorm &&
+            inviter.client.phoneNorm === client.phoneNorm));
+      if (inviter && !selfInvite) {
+        await tx.loyaltyAccount.update({
+          where: { id: account.id },
+          data: {
+            referredById: inviter.id,
+            // Скидка ждёт первого заказа и списывается в нём автоматически
+            inviteDiscountPct: Math.round(cfg.referralInviteeDiscountPct),
+          },
+        });
+      }
+    }
+
+    return tx.loyaltyAccount.findUniqueOrThrow({ where: { id: account.id } });
+  });
+
+  return c.json(serialize(result), 201);
+});
+
+/** Списание бонусов в счёт заказа (двойная запись: Payment + LoyaltyTxn). */
+loyalty.post("/redeem", zValidator("json", loyaltyRedeemInput), async (c) => {
+  const { dealId, amount } = c.req.valid("json");
+  const user = c.get("user") as AuthUser | undefined;
+  const cfg = await getLoyaltySettings();
+  if (!cfg.enabled)
+    return c.json({ error: "Программа лояльности выключена" }, 409);
+
+  const deal = await prisma.deal.findUnique({
+    where: { id: dealId },
+    include: { items: true, payments: true },
+  });
+  if (!deal) return c.json({ error: "Заказ не найден" }, 404);
+
+  const account = await prisma.loyaltyAccount.findUnique({
+    where: { clientId: deal.clientId },
+  });
+  if (!account) return c.json({ error: "Клиент не в программе" }, 409);
+
+  const total = dealAmount(
+    deal.items.map((i) => ({ lineTotal: Number(i.lineTotal) })),
+    Number(deal.discount),
+    Number(deal.amount),
+  );
+  const limit = maxRedeem(total, account.balance, cfg);
+  if (amount > limit) {
+    return c.json(
+      {
+        error: `Списать можно не больше ${limit} бонусов (до ${cfg.redeemCapPct}% суммы заказа и в пределах баланса)`,
+      },
+      409,
+    );
+  }
+
+  const spent = await prisma.$transaction(async (tx) => {
+    const done = await redeem(tx, {
+      accountId: account.id,
+      amount,
+      dealId,
+      note: `Оплата заказа №${deal.number}`,
+      author: user?.name ?? null,
+    });
+    if (done > 0) {
+      await tx.payment.create({
+        data: {
+          dealId,
+          amount: done,
+          method: "BONUS",
+          note: "Оплата бонусами",
+        },
+      });
+    }
+    return done;
+  });
+
+  return c.json({ redeemed: spent });
+});
+
+/**
+ * Бонусы за оставленный отзыв. Начисляет менеджер, когда отзыв реально
+ * появился: автоматически это не проверить, а журнал хранит, кто провёл.
+ */
+loyalty.post("/review", zValidator("json", loyaltyReviewInput), async (c) => {
+  const { clientId, amount, note } = c.req.valid("json");
+  const user = c.get("user") as AuthUser | undefined;
+  const cfg = await getLoyaltySettings();
+  if (!cfg.enabled)
+    return c.json({ error: "Программа лояльности выключена" }, 409);
+
+  const account = await prisma.loyaltyAccount.findUnique({
+    where: { clientId },
+  });
+  if (!account) return c.json({ error: "Клиент не в программе" }, 409);
+
+  const bonus = amount ?? cfg.reviewBonus;
+  if (bonus <= 0) return c.json({ error: "Бонус за отзыв не настроен" }, 409);
+
+  await credit(prisma, {
+    accountId: account.id,
+    type: "REVIEW",
+    amount: bonus,
+    ttlDays: cfg.ttlDays,
+    note: note?.trim() || "Бонусы за отзыв",
+    author: user?.name ?? null,
+    cfg,
+  });
+
+  const fresh = await prisma.loyaltyAccount.findUniqueOrThrow({
+    where: { id: account.id },
+  });
+  return c.json(serialize(fresh));
+});
+
+/**
+ * «Привёл друг»: админ вписывает в карточку клиента телефон того, кто его
+ * привёл (доработка 6, п. 6). Пригласившему сразу уходят реферальные бонусы,
+ * клиенту — скидка на первый заказ. Промокод остаётся вторым способом: он
+ * работает, когда друга в базе ещё нет.
+ *
+ * Начисляем сразу, а не после первого заказа: операцию проводит админ руками
+ * и по конкретному звонку, накрутить её со стороны клиента нельзя.
+ */
+loyalty.post(
+  "/referral",
+  zValidator("json", loyaltyReferralInput),
+  async (c) => {
+    const { clientId, phone } = c.req.valid("json");
+    const user = c.get("user") as AuthUser | undefined;
+    const cfg = await getLoyaltySettings();
+    if (!cfg.enabled)
+      return c.json({ error: "Программа лояльности выключена" }, 409);
+
+    const phoneNorm = normalizePhone(phone);
+    if (!phoneNorm) return c.json({ error: "Проверьте номер телефона" }, 400);
+
+    const client = await prisma.client.findUnique({
+      where: { id: clientId },
+      select: { id: true, name: true, phoneNorm: true },
+    });
+    if (!client) return c.json({ error: "Клиент не найден" }, 404);
+    if (client.phoneNorm === phoneNorm)
+      return c.json({ error: "Это номер самого клиента" }, 409);
+
+    const inviter = await prisma.client.findFirst({
+      where: { phoneNorm },
+      select: { id: true, name: true },
+    });
+    if (!inviter)
+      return c.json({ error: "Клиента с таким номером нет в базе" }, 404);
+    if (inviter.id === clientId)
+      return c.json({ error: "Это номер самого клиента" }, 409);
+
+    const account = await prisma.loyaltyAccount.findUnique({
+      where: { clientId },
+      select: { id: true, referredById: true },
+    });
+    if (!account) return c.json({ error: "Клиент не в программе" }, 409);
+    if (account.referredById)
+      return c.json({ error: "Пригласивший уже указан" }, 409);
+
+    await prisma.$transaction(async (tx) => {
+      // Пригласивший мог сам ещё не быть в программе — заводим ему счёт
+      const inviterAccount = await ensureAccount(inviter.id, tx);
+      await tx.loyaltyAccount.update({
+        where: { id: account.id },
+        data: {
+          referredById: inviterAccount.id,
+          inviteDiscountPct: Math.round(cfg.referralInviteeDiscountPct),
+          referralRewardedAt: new Date(),
+        },
+      });
+      if (cfg.referralInviter > 0) {
+        await credit(tx, {
+          accountId: inviterAccount.id,
+          type: "REFERRAL",
+          amount: cfg.referralInviter,
+          ttlDays: cfg.ttlDays,
+          note: `За приглашённого клиента: ${client.name}`,
+          author: user?.name ?? null,
+          cfg,
+        });
+      }
+    });
+
+    const fresh = await prisma.loyaltyAccount.findUniqueOrThrow({
+      where: { id: account.id },
+      include: { referredBy: { select: { clientId: true } } },
+    });
+    return c.json(
+      serialize({
+        account: fresh,
+        inviter: { id: inviter.id, name: inviter.name },
+        awarded: cfg.referralInviter,
+        discountPct: Math.round(cfg.referralInviteeDiscountPct),
+      }),
+    );
+  },
+);
+
+/** Ручная корректировка баланса — только руководство. */
+loyalty.post(
+  "/adjust",
+  requireRole("ADMIN", "DIRECTOR"),
+  zValidator("json", loyaltyAdjustInput),
+  async (c) => {
+    const { clientId, amount, note } = c.req.valid("json");
+    const user = c.get("user") as AuthUser | undefined;
+    const cfg = await getLoyaltySettings();
+
+    const account = await prisma.loyaltyAccount.findUnique({
+      where: { clientId },
+    });
+    if (!account) return c.json({ error: "Клиент не в программе" }, 409);
+    if (amount < 0 && account.balance + amount < 0)
+      return c.json({ error: "Баланс не может уйти в минус" }, 409);
+
+    await prisma.$transaction(async (tx) => {
+      if (amount > 0) {
+        await credit(tx, {
+          accountId: account.id,
+          type: "ADJUST",
+          amount,
+          ttlDays: cfg.ttlDays,
+          note,
+          author: user?.name ?? null,
+          cfg,
+        });
+      } else {
+        await redeem(tx, {
+          accountId: account.id,
+          amount: -amount,
+          note,
+          author: user?.name ?? null,
+        });
+        // Списание через redeem пишет REDEEM — помечаем как корректировку
+        const last = await tx.loyaltyTxn.findFirst({
+          where: { accountId: account.id, type: "REDEEM" },
+          orderBy: { createdAt: "desc" },
+        });
+        if (last)
+          await tx.loyaltyTxn.update({
+            where: { id: last.id },
+            data: { type: "ADJUST" },
+          });
+      }
+    });
+
+    const fresh = await prisma.loyaltyAccount.findUniqueOrThrow({
+      where: { id: account.id },
+    });
+    return c.json(serialize(fresh));
+  },
+);
+
+/** Оценка NPS от клиента (0–10) — пишем в карточку. */
+loyalty.post("/nps", zValidator("json", npsInput), async (c) => {
+  const { clientId, score } = c.req.valid("json");
+  const updated = await prisma.client.update({
+    where: { id: clientId },
+    data: { npsScore: score, npsAt: new Date() },
+    select: { id: true, npsScore: true, npsAt: true },
+  });
+  return c.json(serialize(updated));
+});
+
+/** Погасить просроченные партии (ручной запуск ежедневной джобы). */
+loyalty.post("/expire", requireRole("ADMIN", "DIRECTOR"), async (c) => {
+  const burned = await expireBatches();
+  return c.json({ expired: burned });
+});
+
+/** Сводка по программе для дашборда: участники, начислено, списано, сгорело. */
+loyalty.get("/summary", requireManager, async (c) => {
+  const [accounts, byType, npsRows] = await Promise.all([
+    prisma.loyaltyAccount.findMany({
+      select: { balance: true, level: true },
+    }),
+    prisma.loyaltyTxn.groupBy({ by: ["type"], _sum: { amount: true } }),
+    prisma.client.findMany({
+      where: { npsScore: { not: null } },
+      select: { npsScore: true },
+    }),
+  ]);
+
+  const sum = (t: string) =>
+    Math.abs(Number(byType.find((r) => r.type === t)?._sum.amount ?? 0));
+  const earned =
+    sum("EARN") +
+    sum("WELCOME") +
+    sum("BIRTHDAY") +
+    sum("REFERRAL") +
+    sum("REVIEW");
+  const redeemed = sum("REDEEM");
+  const expired = sum("EXPIRE");
+
+  const byLevel: Record<string, number> = { START: 0, TITAN: 0 };
+  for (const a of accounts) byLevel[a.level] = (byLevel[a.level] ?? 0) + 1;
+
+  return c.json({
+    members: accounts.length,
+    balanceTotal: accounts.reduce((acc, a) => acc + a.balance, 0),
+    byLevel,
+    earned,
+    redeemed,
+    expired,
+    // Доля начисленного, которую клиенты реально потратили
+    redemptionRate: earned > 0 ? Math.round((redeemed / earned) * 100) : 0,
+    npsScores: npsRows.map((r) => r.npsScore as number),
+  });
+});
+
+/** Параметры программы (проценты, пороги, подарки) — только руководство. */
+loyalty.get("/settings", requireManager, async (c) => {
+  return c.json(await getLoyaltySettings());
+});
+
+loyalty.put(
+  "/settings",
+  requireRole("ADMIN", "DIRECTOR"),
+  zValidator("json", loyaltySettings),
+  async (c) => {
+    const value = c.req.valid("json");
+    await prisma.setting.upsert({
+      where: { key: SETTING_KEYS.loyalty },
+      create: { key: SETTING_KEYS.loyalty, value },
+      update: { value },
+    });
+    return c.json(value);
+  },
+);

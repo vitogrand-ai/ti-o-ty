@@ -1,0 +1,41 @@
+{
+  "name": "@crmbase/api",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "bun run --watch src/index.ts",
+    "start": "bun run src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "test:coverage": "bun test --coverage",
+    "test:integration": "RUN_DB_TESTS=1 bun test --preload ./src/test/setup-db.ts ./src/routes/crud.itest.ts",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:push": "prisma db push",
+    "db:seed": "bun run prisma/seed.ts",
+    "db:create-admin": "bun run scripts/create-admin.ts",
+    "db:studio": "prisma studio"
+  },
+  "dependencies": {
+    "@crmbase/shared": "*",
+    "@e965/xlsx": "^0.20.3",
+    "@hono/zod-validator": "^0.4.1",
+    "@prisma/client": "^6.1.0",
+    "hono": "^4.6.14",
+    "imapflow": "^1.7.1",
+    "mailparser": "^3.9.15",
+    "nodemailer": "^9.0.5",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "^12.0.3",
+    "@types/bun": "^1.1.14",
+    "prisma": "^6.1.0",
+    "typescript": "^5.7.2"
+  },
+  "prisma": {
+    "seed": "bun run prisma/seed.ts"
+  }
+}

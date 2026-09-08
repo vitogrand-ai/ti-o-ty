@@ -1,0 +1,32 @@
+# systemd-юнит API Ти-О-Ту CRM (Bun + Hono).
+# Установка:
+#   sudo cp deploy/tiocrm-api.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now tiocrm-api
+# Логи:  journalctl -u tiocrm-api -f
+#
+# Секреты лежат вне репозитория — /etc/tiocrm/api.env (root:tiocrm, права 640).
+# systemd подаёт их в окружение процесса, приложение читает process.env.*.
+# В проде NODE_ENV=production, поэтому без длинного JWT_SECRET API не стартует.
+[Unit]
+Description=Ти-О-Ту CRM API (Bun + Hono)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tiocrm
+WorkingDirectory=/opt/tiocrm/apps/api
+EnvironmentFile=/etc/tiocrm/api.env
+ExecStart=/home/tiocrm/.bun/bin/bun run src/index.ts
+Restart=on-failure
+RestartSec=3
+# Вложения сделок и клиентов пишутся в /opt/tiocrm/apps/api/uploads —
+# каталог должен оставаться доступным на запись.
+
+# Базовое усиление
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,5 @@
+# Скрипты и systemd-юниты всегда хранятся и выгружаются с LF —
+# иначе на Linux CRLF ломает shebang (`#!/usr/bin/env bash\r`) и парсинг юнитов.
+*.sh      text eol=lf
+*.service text eol=lf
+*.timer   text eol=lf

@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      # Shadow-БД для проверки дрейфа миграций (шаг ниже). Интеграционные тесты
+      # поднимают свой Postgres через testcontainers на случайном порту — этот
+      # сервис им не мешает.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: prisma_shadow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Установить Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Установить зависимости
+        run: bun install --frozen-lockfile
+
+      # Аудит зависимостей на уязвимости. Блокирует сборку при high/critical.
+      - name: Аудит зависимостей (bun audit)
+        run: bun run audit
+
+      - name: Сгенерировать Prisma Client
+        run: bun run --cwd apps/api db:generate
+
+      # Схема должна совпадать с суммой миграций: ловим, если schema.prisma
+      # поправили, а миграцию не добавили (или наоборот). exit-code 2 = дрейф.
+      - name: Проверка дрейфа миграций (схема ⇔ миграции)
+        working-directory: apps/api
+        run: >-
+          bunx prisma migrate diff
+          --from-migrations ./prisma/migrations
+          --to-schema-datamodel ./prisma/schema.prisma
+          --shadow-database-url postgresql://postgres:postgres@localhost:5432/prisma_shadow
+          --exit-code
+
+      - name: Линт и формат (Biome)
+        run: bun run ci
+
+      - name: Проверка типов
+        run: bun run typecheck
+
+      - name: Тесты + покрытие (порог-«храповик» в apps/api/bunfig.toml)
+        run: bun run test:coverage
+
+      - name: Интеграционные тесты с БД (testcontainers Postgres)
+        run: bun run test:integration
+        env:
+          # Контейнеры гасим сами (afterAll в setup-db.ts) — Ryuk на CI не нужен.
+          TESTCONTAINERS_RYUK_DISABLED: "true"
+
+      - name: Сборка фронтенда
+        run: bun run --cwd apps/web build

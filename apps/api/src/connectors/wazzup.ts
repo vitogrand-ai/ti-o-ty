@@ -1,0 +1,194 @@
+/**
+ * WhatsApp через агрегатор Wazzup24.
+ *
+ * Приём — вебхуком: Wazzup шлёт POST на публичный адрес CRM, поэтому канал
+ * заработает только когда API доступен извне (туннель или домен). Адрес
+ * регистрируется методом registerWazzupWebhook().
+ * Отправка — POST /v3/message.
+ *
+ * ENV:
+ *   WAZZUP_API_KEY    — ключ API из личного кабинета
+ *   WAZZUP_CHANNEL_ID — идентификатор канала WhatsApp (если пусто, берём
+ *                       первый активный канал WhatsApp из кабинета)
+ *   PUBLIC_API_URL    — публичный адрес API (для регистрации вебхука)
+ */
+import { ingestIncoming } from "../lib/inbox";
+import { log } from "../lib/log";
+
+const API = "https://api.wazzup24.com/v3";
+
+export const wazzupConfigured = () => !!process.env.WAZZUP_API_KEY;
+
+async function wazzupCall<T = unknown>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const key = process.env.WAZZUP_API_KEY;
+  if (!key) throw new Error("Wazzup не настроен (WAZZUP_API_KEY)");
+
+  const res = await fetch(`${API}${path}`, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+      ...(init.headers ?? {}),
+    },
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Wazzup ${path}: ${res.status} ${text}`);
+  // Некоторые ручки (PATCH /webhooks) отвечают голой строкой «OK», а не JSON
+  try {
+    return (text ? JSON.parse(text) : null) as T;
+  } catch {
+    return null as T;
+  }
+}
+
+interface WazzupChannel {
+  channelId: string;
+  transport: string;
+  state: string;
+  plainId?: string;
+}
+
+/** Список каналов кабинета — им же проверяем, жив ли ключ. */
+export async function wazzupChannels(): Promise<WazzupChannel[]> {
+  const data = await wazzupCall<WazzupChannel[]>("/channels");
+  return Array.isArray(data) ? data : [];
+}
+
+/**
+ * Канал нужного транспорта: из настроек либо первый подходящий из кабинета.
+ * Транспорт Telegram в Wazzup называется «tgapi» (личный аккаунт по номеру).
+ */
+async function resolveChannelId(
+  transport: "whatsapp" | "tgapi",
+): Promise<string> {
+  const fromEnv =
+    transport === "whatsapp"
+      ? process.env.WAZZUP_CHANNEL_ID
+      : process.env.WAZZUP_TG_CHANNEL_ID;
+  if (fromEnv) return fromEnv;
+  const channels = await wazzupChannels();
+  const hit = channels.find((c) => c.transport === transport);
+  if (!hit) throw new Error(`В кабинете Wazzup нет канала ${transport}`);
+  return hit.channelId;
+}
+
+/** Ответ клиенту в WhatsApp. */
+export async function sendWazzup(phone: string, text: string) {
+  const channelId = await resolveChannelId("whatsapp");
+  await wazzupCall("/message", {
+    method: "POST",
+    body: JSON.stringify({
+      channelId,
+      chatType: "whatsapp",
+      chatId: phone.replace(/\D/g, ""),
+      text,
+    }),
+  });
+}
+
+/**
+ * Ответ в Telegram-диалог, пришедший через Wazzup (личный аккаунт, не бот).
+ * Прямой Bot API с прод-сервера недоступен — Wazzup служит обходным путём.
+ */
+export async function sendWazzupTelegram(chatId: string, text: string) {
+  const channelId = await resolveChannelId("tgapi");
+  await wazzupCall("/message", {
+    method: "POST",
+    body: JSON.stringify({ channelId, chatType: "telegram", chatId, text }),
+  });
+}
+
+/**
+ * Регистрация адреса вебхука в Wazzup. Вызывается при старте, если задан
+ * публичный адрес API — иначе входящие приходить не будут.
+ */
+export async function registerWazzupWebhook(): Promise<void> {
+  const base = process.env.PUBLIC_API_URL;
+  if (!wazzupConfigured() || !base) return;
+
+  const secret = process.env.INBOX_WEBHOOK_SECRET ?? "";
+  const url = `${base.replace(/\/$/, "")}/api/inbox/wazzup${
+    secret ? `?secret=${encodeURIComponent(secret)}` : ""
+  }`;
+  try {
+    await wazzupCall("/webhooks", {
+      method: "PATCH",
+      body: JSON.stringify({
+        webhooksUri: url,
+        subscriptions: {
+          messagesAndStatuses: true,
+          contactsAndDealsCreation: false,
+        },
+      }),
+    });
+    log("info", { event: "wazzupWebhookRegistered" });
+  } catch (err) {
+    // Не критично для старта API: канал просто не будет принимать входящие
+    log("error", { event: "wazzupWebhookFailed", err: String(err) });
+  }
+}
+
+interface WazzupMessage {
+  messageId: string;
+  channelId: string;
+  chatId: string;
+  chatType: string;
+  isEcho?: boolean;
+  text?: string;
+  contact?: { name?: string; phone?: string };
+  type?: string;
+}
+
+/**
+ * Разбор тела вебхука Wazzup. Свои же исходящие (isEcho) пропускаем — они
+ * уже есть в истории CRM. Через один вебхук приходят все каналы кабинета:
+ * WhatsApp кладём как WHATSAPP (ключ — телефон), Telegram — как TELEGRAM
+ * с префиксом «wz:» в externalId, чтобы ответ ушёл обратно через Wazzup,
+ * а не через Bot API (диалог принадлежит личному аккаунту, не боту).
+ */
+export async function handleWazzupWebhook(body: unknown): Promise<number> {
+  const messages = (body as { messages?: WazzupMessage[] })?.messages ?? [];
+  let taken = 0;
+
+  for (const m of messages) {
+    if (m.isEcho) continue;
+    const text = m.text ?? `[${m.type ?? "вложение"}]`;
+    const chatType = (m.chatType ?? "whatsapp").toLowerCase();
+
+    if (chatType === "telegram" || chatType === "tgapi") {
+      const phone = (m.contact?.phone ?? "").replace(/\D/g, "");
+      await ingestIncoming({
+        channel: "TELEGRAM",
+        externalId: `wz:${m.chatId}`,
+        contactName: m.contact?.name ?? (phone ? `+${phone}` : m.chatId),
+        contactHandle: phone ? `+${phone}` : undefined,
+        text,
+        externalMessageId: m.messageId,
+      });
+    } else if (chatType === "whatsapp") {
+      const phone = (m.contact?.phone ?? m.chatId).replace(/\D/g, "");
+      await ingestIncoming({
+        channel: "WHATSAPP",
+        externalId: phone,
+        contactName: m.contact?.name ?? `+${phone}`,
+        contactHandle: `+${phone}`,
+        text,
+        externalMessageId: m.messageId,
+      });
+    } else {
+      // Незнакомый транспорт: сохраняем как «другое», чтобы не потерять
+      await ingestIncoming({
+        channel: "OTHER",
+        externalId: `wz:${m.chatId}`,
+        contactName: m.contact?.name ?? m.chatId,
+        text,
+        externalMessageId: m.messageId,
+      });
+    }
+    taken++;
+  }
+  return taken;
+}

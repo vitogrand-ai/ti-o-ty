@@ -1,0 +1,562 @@
+// Универсальная доменная модель CRM Base — ядро для любого бизнеса.
+// БД: PostgreSQL. Архитектура унаследована от VIVA RENT CRM, доменная
+// специфика (аренда) убрана: вместо заказов аренды — сделки с
+// настраиваемыми воронками/этапами.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  DIRECTOR
+  MANAGER
+  EMPLOYEE
+  MASTER_CLEAN // мастер по химчистке — только раздел «Цех»
+  MASTER_PAINT // мастер по покраске
+  MASTER_REPAIR // мастер по ремонту
+}
+
+/// Тип этапа воронки: рабочий или финальный (успех/отказ)
+enum StageKind {
+  OPEN
+  WON
+  LOST
+}
+
+enum ProductType {
+  PRODUCT // товар
+  SERVICE // услуга
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  TRANSFER
+  INVOICE
+  BONUS // оплата бонусами программы лояльности
+}
+
+/// Канал общения для омниканального инбокса «Диалоги»
+enum ChannelType {
+  TELEGRAM
+  WHATSAPP
+  AVITO
+  VK
+  MAX
+  EMAIL
+  CALL
+  WEB
+  OTHER
+}
+
+/// Направление сообщения
+enum MessageDirection {
+  IN // входящее (от клиента)
+  OUT // исходящее (от нас)
+}
+
+/// Тип входящего контакта (для учёта трафика)
+enum LeadKind {
+  LEAD // потенциальный клиент (по умолчанию)
+  CLIENT // действующий клиент
+  PARTNER // партнёр / подрядчик
+  STAFF // сотрудник
+  SPAM // спам / ошибочный контакт
+  OTHER // другое
+}
+
+/// Стадия обработки входящего лида (проставляется на диалоге)
+enum LeadStatus {
+  NEW // новый, не обработан
+  IN_PROGRESS // в работе
+  WON // успешно (стал заказом/сделкой)
+  LOST // не получилось
+}
+
+/// Тип взаимодействия с клиентом (лента общения)
+enum InteractionType {
+  CALL // звонок
+  MESSAGE // сообщение
+  MEETING // встреча
+  NOTE // заметка
+}
+
+/// Тип операции по бонусному счёту (журнал append-only)
+enum LoyaltyTxnType {
+  EARN // кэшбэк за выданный заказ
+  REDEEM // списание в счёт оплаты
+  EXPIRE // сгорание партии
+  WELCOME // приветственные баллы
+  BIRTHDAY // подарок ко дню рождения
+  REFERRAL // реферальное вознаграждение
+  REVIEW // бонусы за оставленный отзыв
+  ADJUST // ручная корректировка / сторно
+}
+
+/// Тип партнёра: коллаборация (обмен клиентами) или цех-подрядчик
+enum PartnerKind {
+  COLLAB // партнёр по кросс-маркетингу
+  WORKSHOP // цех (свой или сторонний)
+}
+
+/// Сотрудник CRM
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  name          String
+  role          Role     @default(MANAGER)
+  position      String? // должность — справочно
+  active        Boolean  @default(true) // заблокирован = false
+  passwordHash  String
+  ownedDeals    Deal[]   @relation("DealOwner")
+  assignedTasks Task[]   @relation("TaskAssignee")
+  createdAt     DateTime @default(now())
+}
+
+/// Воронка продаж (у бизнеса их может быть несколько)
+model Pipeline {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  position  Int      @default(0) // порядок в списке
+  isDefault Boolean  @default(false) // воронка по умолчанию для новых сделок
+  stages    Stage[]
+  deals     Deal[]
+  createdAt DateTime @default(now())
+}
+
+/// Этап воронки. В каждой воронке ровно один WON и один LOST (финальные),
+/// рабочие (OPEN) этапы настраиваются свободно.
+model Stage {
+  id         String    @id @default(cuid())
+  pipelineId String
+  pipeline   Pipeline  @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  name       String
+  kind       StageKind @default(OPEN)
+  color      String? // цвет колонки/метки для UI
+  position   Int       @default(0) // порядок колонок (финальные — всегда в конце)
+  /// С этого этапа заказ считается выручкой (у «Ти-О-Ту» — «Приёмка изделия»)
+  revenueStart Boolean @default(false)
+  /// На этом этапе изделия лежат в цехе — карточка получает «Светофор»
+  isWorkshop   Boolean @default(false)
+  deals      Deal[]
+  createdAt  DateTime  @default(now())
+
+  @@index([pipelineId, position])
+}
+
+/// Категория каталога (товары/услуги)
+model Category {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  slug        String    @unique
+  description String?
+  products    Product[]
+  createdAt   DateTime  @default(now())
+}
+
+/// Позиция каталога: товар или услуга
+model Product {
+  id          String      @id @default(cuid())
+  name        String
+  sku         String?     @unique // артикул (необязателен)
+  type        ProductType @default(PRODUCT)
+  description String?
+  price       Decimal     @db.Decimal(12, 2) // базовая цена
+  unit        String? // единица: шт., час, м², услуга…
+  active      Boolean     @default(true) // скрыто из каталога = false
+  imageUrl    String?
+  categoryId  String?
+  category    Category?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  dealItems   DealItem[]
+  createdAt   DateTime    @default(now())
+
+  @@index([categoryId])
+}
+
+/// Источник привлечения клиента (Instagram, сайт, рекомендация…)
+model LeadSource {
+  id            String         @id @default(cuid())
+  name          String         @unique
+  color         String? // цвет метки для UI
+  clients       Client[]
+  deals         Deal[]
+  conversations Conversation[]
+  expenses      Expense[]
+}
+
+/// Клиент
+model Client {
+  id            String             @id @default(cuid())
+  name          String
+  phone         String?
+  phoneNorm     String? // канонический телефон для поиска дублей (normalizePhone в @crmbase/shared)
+  email         String?
+  company       String?
+  inn           String? // ИНН для юр. лиц / ИП
+  notes         String?
+  birthDate     DateTime? // дата рождения — подарочные баллы ко дню рождения
+  npsScore      Int? // последняя оценка NPS (0–10)
+  npsAt         DateTime? // когда получена оценка
+  referrerId    String? // партнёр-источник (кросс-маркетинг: «от кого пришёл»)
+  referrer      Partner?           @relation("PartnerReferrals", fields: [referrerId], references: [id], onDelete: SetNull)
+  sourceId      String?
+  source        LeadSource?        @relation(fields: [sourceId], references: [id])
+  deals         Deal[]
+  tasks         Task[]
+  interactions  Interaction[]
+  conversations Conversation[]
+  attachments   ClientAttachment[]
+  loyalty       LoyaltyAccount?
+  createdAt     DateTime           @default(now())
+
+  @@index([sourceId])
+  @@index([phoneNorm])
+  @@index([referrerId])
+}
+
+/// Касание/общение с клиентом (звонок, сообщение, встреча, заметка)
+model Interaction {
+  id        String          @id @default(cuid())
+  clientId  String
+  client    Client          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  dealId    String?
+  deal      Deal?           @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  type      InteractionType
+  text      String
+  author    String? // имя сотрудника
+  createdAt DateTime        @default(now())
+
+  @@index([clientId])
+  @@index([dealId])
+}
+
+/// Задача-напоминание (перезвонить, отправить КП и т.п.)
+model Task {
+  id         String    @id @default(cuid())
+  title      String
+  dueDate    DateTime?
+  done       Boolean   @default(false)
+  dealId     String?
+  deal       Deal?     @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  clientId   String?
+  client     Client?   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  assigneeId String?
+  assignee   User?     @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  createdAt  DateTime  @default(now())
+
+  @@index([done, dueDate])
+  @@index([dealId])
+  @@index([clientId])
+  @@index([assigneeId])
+}
+
+/// Сделка — центральная сущность воронки
+model Deal {
+  id         String      @id @default(cuid())
+  number     Int         @unique @default(autoincrement()) // человекочитаемый номер
+  title      String
+  pipelineId String
+  pipeline   Pipeline    @relation(fields: [pipelineId], references: [id])
+  stageId    String
+  stage      Stage       @relation(fields: [stageId], references: [id])
+  amount     Decimal     @default(0) @db.Decimal(12, 2) // сумма-снапшот (из позиций или вручную)
+  discount   Decimal     @default(0) @db.Decimal(12, 2)
+  lostReason String? // причина отказа (для проигранных)
+  closedAt   DateTime? // когда сделка попала в финальный этап (WON/LOST)
+  /// Когда заказ дошёл до этапа приёмки — с этого момента он считается выручкой
+  acceptedAt DateTime?
+  /// «Светофор» цеха: [{ label, status, note }] по каждому изделию заказа.
+  /// Имя со «State», потому что поле `workshop` уже занято связью с цехом-партнёром.
+  workshopState Json?
+  expectedCloseDate DateTime? // ожидаемая дата закрытия
+  notes      String?
+  // ─── Поля заказа химчистки (карточка как в Битрикс24 заказчика) ───
+  itemName        String? // наименование изделия («кеды белые»)
+  itemCategory    String? // категория изделия (Обувь/Сумка/…)
+  workCategory    String? // категория работ (Химчистка/Ремонт/…)
+  deliveryType    String? // тип доставки (Офис/Курьер)
+  deliveryCost    Decimal? @db.Decimal(12, 2) // стоимость доставки клиенту (в сумму заказа не входит)
+  deliveryAt      DateTime? // дата и время доставки готового изделия клиенту
+  pickupAt        DateTime? // дата и время вывоза: курьер забирает изделие у клиента
+  pickupCost      Decimal? @db.Decimal(12, 2) // стоимость вывоза (в сумму заказа не входит)
+  paymentType     String? // тип оплаты (Наличный/Карта/…)
+  readyAt         DateTime? // дата готовности заказа
+  issueType       String? // тип выдачи (Офис/Курьер)
+  askReview       Boolean   @default(false) // взять отзыв у клиента
+  itemColor       String? // цвет изделия (палитра + произвольный)
+  itemBrand       String? // бренд изделия
+  contractorName    String? // подрядчик (цех)
+  contractorOrderNo String? // номер заказа у подрядчика
+  masterName        String? // ФИО мастера
+  contractorSum     Decimal? @db.Decimal(12, 2) // сумма подрядчика
+  ownWorkshop       Boolean  @default(false) // работы выполняет свой цех
+  workshopId        String? // цех-партнёр из справочника
+  workshop          Partner? @relation("PartnerDeals", fields: [workshopId], references: [id], onDelete: SetNull)
+  // ─── Публичная страница заказа (клиент открывает по ссылке, без входа) ───
+  publicToken     String?   @unique // токен ссылки; null — ссылка не выдана или отозвана
+  publicViewCount Int       @default(0) // сколько раз страницу открывали
+  publicViewedAt  DateTime? // когда открывали в последний раз (дошла ли ссылка)
+  clientId   String
+  client     Client      @relation(fields: [clientId], references: [id])
+  sourceId   String?
+  source     LeadSource? @relation(fields: [sourceId], references: [id])
+  // Ответственный менеджер (для KPI по сотрудникам)
+  ownerId    String?
+  owner      User?       @relation("DealOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  items      DealItem[]
+  payments   Payment[]
+  tasks      Task[]
+  interactions Interaction[]
+  attachments  DealAttachment[]
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@index([clientId])
+  // Аналитика группирует/фильтрует по createdAt в разрезе этапа;
+  // композит покрывает и запросы только по этапу (префикс).
+  @@index([stageId, createdAt])
+  @@index([pipelineId])
+  @@index([ownerId])
+  @@index([closedAt])
+  @@index([acceptedAt])
+  @@index([workshopId])
+}
+
+/// Позиция сделки (товар/услуга из каталога, снапшот цены)
+model DealItem {
+  id        String  @id @default(cuid())
+  dealId    String
+  deal      Deal    @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  quantity  Decimal @default(1) @db.Decimal(12, 3) // дробные количества (часы, м²)
+  price     Decimal @db.Decimal(12, 2) // снапшот цены на момент сделки
+  lineTotal Decimal @db.Decimal(12, 2)
+  note      String? // примечание к позиции
+  // Изделие позиции: в одном заказе бывает несколько разных вещей
+  itemName  String? // наименование изделия («кроссовки»)
+  itemColor String? // цвет изделия
+  itemBrand String? // бренд в каноническом написании («Nike»)
+
+  @@index([dealId])
+  @@index([productId])
+}
+
+/// Оплата по сделке
+model Payment {
+  id     String        @id @default(cuid())
+  dealId String
+  deal   Deal          @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  amount Decimal       @db.Decimal(12, 2)
+  method PaymentMethod @default(CASH)
+  note   String?
+  paidAt DateTime      @default(now())
+
+  @@index([dealId])
+  @@index([paidAt]) // отчёты группируют оплаты по дате
+}
+
+/// Расход за месяц (статья + сумма): реклама, аренда, связь…
+/// Рекламную трату можно привязать к источнику привлечения — тогда по каналу
+/// считаются ROMI и цены привлечения (см. lib/marketing.ts).
+model Expense {
+  id        String      @id @default(cuid())
+  period    String // "2026-08" — расходы храним помесячно
+  category  String // статья: Реклама ВК, Авито, Аренда…
+  amount    Decimal     @db.Decimal(12, 2)
+  note      String?
+  sourceId  String?
+  source    LeadSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  createdAt DateTime    @default(now())
+
+  @@index([period])
+  @@index([sourceId])
+}
+
+/// Настройки приложения (ключ → значение JSON): название компании,
+/// причины отказа и прочие параметры, которые редактирует руководство.
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+/// Журнал действий пользователей (аудит)
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  userName  String // снимок имени на момент действия
+  userRole  Role?
+  action    String // Создание / Изменение / Удаление / Смена этапа / Оплата
+  entity    String // Сделка / Клиент / Товар …
+  entityId  String?
+  method    String
+  path      String
+  status    Int
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// Диалог с внешним контактом в одном канале (омниканальный инбокс «Диалоги»)
+model Conversation {
+  id              String           @id @default(cuid())
+  channel         ChannelType
+  externalId      String // идентификатор чата/контакта в канале: chat_id, телефон, ник
+  contactName     String? // отображаемое имя контакта
+  contactHandle   String? // @ник / телефон / email
+  clientId        String?
+  client          Client?          @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  lastMessageAt   DateTime         @default(now())
+  lastMessageText String?
+  lastDirection   MessageDirection @default(IN)
+  unread          Int              @default(0) // непрочитанных входящих
+  closed          Boolean          @default(false) // «архив»: убран из инбокса вручную или уборкой
+  kind            LeadKind         @default(LEAD)
+  leadStatus      LeadStatus       @default(NEW) // стадия обработки лида
+  expectedAmount  Decimal?         @db.Decimal(12, 2) // сумма заявки (оценка менеджера)
+  lostReason      String? // причина отказа (для стадии LOST)
+  snoozeUntil     DateTime? // отложен до: «клиент просил вернуться позже»
+  snoozeNote      String? // о чём договорились при отсрочке
+  sourceId        String? // ручное уточнение источника привлечения (канал — автоматом)
+  source          LeadSource?      @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  messages        Message[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@unique([channel, externalId])
+  @@index([clientId])
+  @@index([lastMessageAt])
+  @@index([leadStatus])
+  @@index([snoozeUntil])
+  @@index([sourceId])
+  @@index([createdAt])
+}
+
+/// Сообщение в диалоге
+model Message {
+  id             String           @id @default(cuid())
+  conversationId String
+  conversation   Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  direction      MessageDirection
+  text           String
+  author         String? // имя сотрудника для исходящих
+  /// Вложения канала: [{ kind, url, name }] — фото/файлы из ВК, Авито и т.п.
+  attachments    Json?
+  externalId     String? // id сообщения в канале
+  createdAt      DateTime         @default(now())
+
+  // Идемпотентность приёма: одно сообщение канала (externalId) в диалоге — один раз.
+  // NULL-и в Postgres не конфликтуют, поэтому исходящие/без externalId не мешают.
+  @@unique([conversationId, externalId])
+  @@index([conversationId])
+  // Опрос Авито ищет «знакомые» сообщения по id канала без знания диалога
+  @@index([externalId])
+}
+
+/// Партнёр: коллаборация по обмену клиентами или цех-подрядчик.
+/// Свой цех — запись с kind = WORKSHOP и isOwn = true.
+model Partner {
+  id        String      @id @default(cuid())
+  name      String
+  kind      PartnerKind @default(COLLAB)
+  isOwn     Boolean     @default(false) // свой цех (не сторонний подрядчик)
+  contact   String? // контактное лицо
+  phone     String?
+  phoneNorm String? // канонический телефон (normalizePhone)
+  email     String?
+  address   String?
+  promoCode String?     @unique // промокод партнёра для кросс-маркетинга
+  notes     String?
+  active    Boolean     @default(true)
+  referrals Client[]    @relation("PartnerReferrals") // клиенты, пришедшие от партнёра
+  deals     Deal[]      @relation("PartnerDeals") // заказы, отданные в этот цех
+  createdAt DateTime    @default(now())
+
+  @@index([kind, active])
+  @@index([phoneNorm])
+}
+
+/// Бонусный счёт клиента (программа лояльности «Клуб Ти-О-Ту»).
+/// Баланс — кэш; источник правды — журнал транзакций LoyaltyTxn.
+model LoyaltyAccount {
+  id            String       @id @default(cuid())
+  clientId      String       @unique
+  client        Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  balance       Int          @default(0) // текущий баланс бонусов
+  lifetimeSpend Decimal      @default(0) @db.Decimal(12, 2) // оплачено деньгами за всё время → уровень
+  level         String       @default("START") // START | SILVER | TITAN
+  referralCode  String       @unique // персональный промокод (TIO-XXXX)
+  referredById  String? // счёт пригласившего
+  referredBy    LoyaltyAccount?  @relation("Referrals", fields: [referredById], references: [id], onDelete: SetNull)
+  referralRewardedAt   DateTime? // когда пригласившему начислили вознаграждение
+  inviteDiscountPct    Int       @default(0) // скидка приглашённому на первый заказ, %
+  inviteDiscountUsedAt DateTime? // когда скидку применили (одна на клиента)
+  inviteDiscountDealId String? // заказ, в котором скидка сработала
+  invited       LoyaltyAccount[] @relation("Referrals")
+  txns          LoyaltyTxn[]
+  joinedAt      DateTime     @default(now())
+
+  @@index([level])
+  @@index([referredById])
+}
+
+/// Операция по бонусному счёту. Журнал append-only: не редактируется и не
+/// удаляется, исправления — новой операцией ADJUST. Начисления живут
+/// партиями (remaining + expiresAt) и сгорают по FIFO.
+model LoyaltyTxn {
+  id        String         @id @default(cuid())
+  accountId String
+  account   LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  type      LoyaltyTxnType
+  amount    Int // > 0 начисление, < 0 списание
+  remaining Int            @default(0) // непотраченный остаток партии (для FIFO-сгорания)
+  dealId    String? // сделка-основание (одна EARN на сделку)
+  expiresAt DateTime? // когда сгорает партия
+  note      String?
+  author    String? // кто провёл (для ручных корректировок)
+  createdAt DateTime       @default(now())
+
+  @@index([accountId, createdAt])
+  @@index([expiresAt])
+  @@index([dealId])
+}
+
+/// Файл, прикреплённый к клиенту (договор, реквизиты и т.п.)
+model ClientAttachment {
+  id        String   @id @default(cuid())
+  clientId  String
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  name      String // оригинальное имя файла
+  path      String // относительный путь хранения на диске
+  mime      String
+  size      Int // размер в байтах
+  kind      String? // метка типа: Договор / Реквизиты / Прочее
+  createdAt DateTime @default(now())
+
+  @@index([clientId])
+}
+
+/// Файл, прикреплённый к сделке (КП, договор, бриф и т.п.)
+/// Фото изделия несут kind = BEFORE («до») или AFTER («после»).
+model DealAttachment {
+  id        String   @id @default(cuid())
+  dealId    String
+  deal      Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  name      String
+  path      String
+  mime      String
+  size      Int
+  kind      String? // BEFORE / AFTER для фото, null — прочие файлы
+  itemLabel String? // изделие на фото («кроссовки, Nike, чёрный») — текстом,
+  // потому что позиции сделки при редактировании пересоздаются
+  createdAt DateTime @default(now())
+
+  @@index([dealId])
+}

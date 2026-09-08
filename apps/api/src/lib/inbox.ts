@@ -1,0 +1,132 @@
+import { type InboxWebhookInput, normalizePhone } from "@crmbase/shared";
+import { prisma } from "../db";
+import { autoLeadFromConversation } from "./autoLead";
+
+/**
+ * Приём сообщения в инбокс «Диалоги».
+ * Идемпотентен по externalMessageId: повторная доставка того же сообщения
+ * канала (ретраи вебхука) не создаёт дублей.
+ * Диалог ищется/создаётся по паре (channel, externalId); при создании
+ * пытаемся автоматически привязать клиента по телефону.
+ *
+ * `clientId` задаётся, когда клиент известен точно и без телефона: вопрос с
+ * публичной страницы заказа принадлежит клиенту ЭТОГО заказа, а не тому, чей
+ * номер вписали в форму — иначе переписка уехала бы в чужую карточку.
+ *
+ * `direction: "OUT"` — для каналов, где менеджер отвечает и мимо CRM (опрос
+ * Авито втягивает ответы из приложения): такое сообщение не увеличивает
+ * «непрочитанные» и не переоткрывает диалог из архива.
+ */
+export async function ingestIncoming(
+  input: InboxWebhookInput & {
+    clientId?: string | null;
+    direction?: "IN" | "OUT";
+  },
+) {
+  const direction = input.direction ?? "IN";
+  // Новый диалог заводит клиента и сделку — но только по первому входящему
+  let isNew = false;
+  let convo = await prisma.conversation.findUnique({
+    where: {
+      channel_externalId: {
+        channel: input.channel,
+        externalId: input.externalId,
+      },
+    },
+  });
+
+  if (!convo) {
+    // Автопривязка клиента: явно указанный побеждает, иначе — если
+    // идентификатор контакта похож на телефон, ищем клиента с тем же
+    // каноническим номером.
+    let clientId = input.clientId ?? null;
+    if (!clientId) {
+      const phoneNorm = normalizePhone(input.contactHandle ?? input.externalId);
+      const found = phoneNorm
+        ? await prisma.client.findFirst({
+            where: { phoneNorm },
+            select: { id: true },
+          })
+        : null;
+      clientId = found?.id ?? null;
+    }
+
+    convo = await prisma.conversation.create({
+      data: {
+        channel: input.channel,
+        externalId: input.externalId,
+        contactName: input.contactName ?? null,
+        contactHandle: input.contactHandle ?? null,
+        clientId,
+      },
+    });
+    isNew = true;
+  }
+
+  // Дедупликация по id сообщения в канале (уникальный индекс на
+  // (conversationId, externalId); NULL-ы не конфликтуют).
+  if (input.externalMessageId) {
+    const dup = await prisma.message.findUnique({
+      where: {
+        conversationId_externalId: {
+          conversationId: convo.id,
+          externalId: input.externalMessageId,
+        },
+      },
+      select: { id: true },
+    });
+    if (dup) return { convo, message: null, duplicate: true as const };
+  }
+
+  const message = await prisma.message.create({
+    data: {
+      conversationId: convo.id,
+      direction,
+      text: input.text,
+      // Фото и файлы канала — иначе в CRM от сообщения остаётся «[вложение]»
+      attachments: input.attachments?.length ? input.attachments : undefined,
+      externalId: input.externalMessageId ?? null,
+    },
+  });
+
+  await prisma.conversation.update({
+    where: { id: convo.id },
+    data: {
+      lastMessageAt: new Date(),
+      lastMessageText: input.text.slice(0, 500),
+      lastDirection: direction,
+      // Исходящее из приложения канала не трогает счётчик и архив
+      ...(direction === "IN"
+        ? { unread: { increment: 1 }, closed: false }
+        : {}),
+      // Имя из канала берём только пока своего нет: ручное переименование
+      // в CRM не должно затираться каждым новым входящим
+      ...(input.contactName && !convo.contactName
+        ? { contactName: input.contactName }
+        : {}),
+    },
+  });
+
+  // Заявка из клиентского канала должна сразу попадать в воронку и в базу
+  // клиентов, а не оставаться одной перепиской (доработка 6, п. 2).
+  let dealId: string | null = null;
+  if (isNew && direction === "IN") {
+    dealId = await autoLeadFromConversation(convo, input.text);
+  }
+
+  return { convo, message, duplicate: false as const, dealId };
+}
+
+/**
+ * Знаем ли уже сообщение канала с таким id (в любом диалоге).
+ * Нужно опросу Авито: по списку чатов быстро отсечь те, где нового нет.
+ */
+export async function messageExistsByExternalId(
+  externalId: string,
+): Promise<boolean> {
+  const hit = await prisma.message.findFirst({
+    where: { externalId },
+    select: { id: true },
+  });
+  return !!hit;
+}

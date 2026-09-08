@@ -1,0 +1,203 @@
+/**
+ * Раздел «Цех» (доработка 6, пп. 14-15).
+ *
+ * Слева — заказы, которые лежат в цехе, справа — «Светофор» выбранного:
+ * изделия заказа, цвет каждой вещи, комментарий мастера и фото «до»/«после».
+ * Кружки в списке дают общую картину смены с одного взгляда: сколько вещей
+ * ещё в грязной зоне и сколько уже на финише.
+ *
+ * Мастерам по химчистке, покраске и ремонту это единственный доступный
+ * раздел — поэтому все данные страница берёт из /api/workshop, а не из
+ * сделок: денег, клиентской базы и переписки здесь нет намеренно.
+ */
+import { workshopStatus } from "@crmbase/shared";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import clsx from "clsx";
+import { useState } from "react";
+import { StatusDot, StatusLegend } from "../components/WorkshopDot";
+import { WorkshopPanel } from "../components/Workshop";
+import { ErrorState, Loading, PageHeader } from "../components/ui";
+import { useAuth } from "../lib/auth";
+import { date } from "../lib/format";
+import { useWorkshopDeals } from "../lib/queries";
+import type { WorkshopDeal } from "../lib/types";
+
+export function WorkshopPage() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false }) as { open?: string };
+  // Мастеру показываем только цех; офису бывает нужен весь список в работе
+  const isMaster = !!user?.role?.startsWith("MASTER_");
+  const [all, setAll] = useState(false);
+  const deals = useWorkshopDeals(isMaster ? false : all);
+
+  if (deals.isLoading) return <Loading />;
+  if (deals.isError)
+    return (
+      <ErrorState
+        title="Не удалось загрузить цех"
+        onRetry={() => deals.refetch()}
+      />
+    );
+
+  const rows = deals.data ?? [];
+  const openId =
+    search.open && rows.some((d) => d.id === search.open)
+      ? search.open
+      : rows[0]?.id;
+  const open = rows.find((d) => d.id === openId);
+
+  const select = (id: string) =>
+    navigate({ to: "/workshop", search: { open: id } });
+
+  return (
+    <div>
+      <PageHeader
+        title="Цех"
+        subtitle="Изделия в работе и светофор по каждой вещи"
+        actions={
+          !isMaster && (
+            <button
+              type="button"
+              className="btn-outline"
+              onClick={() => setAll((v) => !v)}
+            >
+              {all ? "Только цех" : "Все заказы в работе"}
+            </button>
+          )
+        }
+      />
+
+      {rows.length === 0 ? (
+        <div className="card p-8 text-center text-sm text-ink-900/50">
+          В цехе сейчас пусто — заказы появятся здесь, когда перейдут на этап
+          «Цех».
+        </div>
+      ) : (
+        <div className="grid gap-6 xl:grid-cols-[380px_1fr]">
+          <div className="space-y-2">
+            {rows.map((d) => (
+              <DealRow
+                key={d.id}
+                deal={d}
+                active={d.id === openId}
+                onClick={() => select(d.id)}
+              />
+            ))}
+            <StatusLegend />
+          </div>
+
+          <div className="card p-5">
+            {open ? (
+              <>
+                <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="text-lg font-semibold">
+                    <span className="mr-2 font-mono text-xs text-ink-900/35">
+                      №{open.number}
+                    </span>
+                    {open.title}
+                  </h2>
+                  {open.readyAt && (
+                    <span className="text-sm text-ink-900/50">
+                      готовность: {date(open.readyAt)}
+                    </span>
+                  )}
+                </div>
+                {open.notes && (
+                  <p className="mb-4 rounded-xl bg-sand-100 px-4 py-2.5 text-sm text-ink-900/70">
+                    {open.notes}
+                  </p>
+                )}
+                {/* Состав заказа с нумерацией — что именно за вещи в работе */}
+                <div className="mb-4 overflow-hidden rounded-xl border border-sand-200">
+                  <table className="w-full text-sm">
+                    <tbody>
+                      {open.items.map((i, idx) => (
+                        <tr
+                          key={i.id}
+                          className="border-b border-sand-100 last:border-0"
+                        >
+                          <td className="w-8 px-3 py-2 font-mono text-xs text-ink-900/35">
+                            {idx + 1}
+                          </td>
+                          <td className="px-3 py-2">
+                            <span className="block font-medium">
+                              {[i.itemName, i.itemBrand, i.itemColor]
+                                .filter(Boolean)
+                                .join(", ") || open.title}
+                            </span>
+                            <span className="block text-xs text-ink-900/55">
+                              {i.product?.name ?? "—"}
+                              {i.note ? ` · ${i.note}` : ""}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                      {open.items.length === 0 && (
+                        <tr>
+                          <td className="px-3 py-2 text-ink-900/40">
+                            Состав заказа не заполнен
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                <WorkshopPanel dealId={open.id} scope="workshop" />
+              </>
+            ) : (
+              <p className="text-sm text-ink-900/40">Выберите заказ слева.</p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Строка списка: номер, название и кружки всех изделий заказа. */
+function DealRow({
+  deal,
+  active,
+  onClick,
+}: {
+  deal: WorkshopDeal;
+  active: boolean;
+  onClick: () => void;
+}) {
+  // Самая «отстающая» вещь задаёт статус всего заказа
+  const worst = deal.workshop[0]?.status ?? "GRAY";
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={clsx(
+        "card w-full p-3 text-left transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5",
+        active && "ring-2 ring-brand-500",
+      )}
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="min-w-0 truncate text-sm font-semibold">
+          <span className="mr-1.5 font-mono text-xs text-ink-900/35">
+            №{deal.number}
+          </span>
+          {deal.title}
+        </span>
+        {deal.readyAt && (
+          <span className="shrink-0 text-xs text-ink-900/40">
+            {date(deal.readyAt)}
+          </span>
+        )}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {deal.workshop.map((w) => (
+          <StatusDot key={w.label} size="sm" status={w.status} />
+        ))}
+        <span className="ml-1 text-xs text-ink-900/45">
+          {workshopStatus(worst).stage}
+        </span>
+      </div>
+    </button>
+  );
+}

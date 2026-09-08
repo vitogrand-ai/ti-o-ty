@@ -1,0 +1,16 @@
+# Ежедневный бэкап Ти-О-Ту CRM.
+# Включение:  sudo systemctl enable --now tiocrm-backup.timer
+# Статус:     systemctl list-timers tiocrm-backup
+[Unit]
+Description=Ежедневный бэкап Ти-О-Ту CRM
+
+[Timer]
+# 03:30 по времени сервера — заведомо вне рабочих часов (10:00–20:00 МСК).
+OnCalendar=*-*-* 03:30:00
+# Если VM была выключена в момент запуска — прогнать при следующем старте.
+Persistent=true
+# Случайная задержка до 5 минут, чтобы не бить строго по расписанию.
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

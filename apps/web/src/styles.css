@@ -1,0 +1,558 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-sand-100 text-ink-900 font-sans;
+    line-height: 1.7;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-display tracking-tightest;
+    line-height: 1.15;
+  }
+  /* Многослойный фоновый градиент приложения */
+  #root {
+    min-height: 100vh;
+    background:
+      radial-gradient(900px 500px at 100% -5%, rgba(109, 77, 232, 0.08), transparent 60%),
+      radial-gradient(700px 500px at -5% 110%, rgba(245, 165, 36, 0.07), transparent 55%);
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl bg-white shadow-card border border-sand-200/70;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold
+      transition-[transform,box-shadow,background-color,color] duration-200 ease-out
+      focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2
+      active:translate-y-px disabled:opacity-50 disabled:pointer-events-none;
+  }
+  .btn-primary {
+    @apply btn bg-brand-500 text-white shadow-brand hover:bg-brand-600 hover:-translate-y-0.5;
+  }
+  .btn-ghost {
+    @apply btn bg-transparent text-ink-800 hover:bg-sand-200/70;
+  }
+  .btn-outline {
+    @apply btn border border-sand-300 bg-white text-ink-800 hover:border-brand-300 hover:text-brand-600;
+  }
+  .input {
+    @apply w-full rounded-xl border border-sand-300 bg-white px-3.5 py-2.5 text-sm
+      placeholder:text-ink-900/35 transition-[border-color,box-shadow] duration-200
+      focus:border-brand-400 focus:outline-none focus:ring-4 focus:ring-brand-400/15;
+  }
+  .label {
+    @apply mb-1.5 block text-sm font-medium text-ink-900/70;
+  }
+  .badge {
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold;
+  }
+}
+
+/* ─────────────── Квитанция-договор ───────────────
+   Оформление бланка в цветах лейбла Ти-О-Ту (#555B68 / #747981):
+   сдержанная графитово-синяя гамма, тонкие линии, крупные акценты сумм. */
+.receipt {
+  --rc-ink: #2b303a;
+  --rc-brand: #555b68;
+  --rc-brand-soft: #747981;
+  --rc-line: #d6dae1;
+  --rc-tint: #f4f6f8;
+  color: var(--rc-ink);
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+/* Шапка */
+.receipt .rc-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--rc-brand);
+}
+.receipt .rc-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.receipt .rc-logo {
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+}
+.receipt .rc-co {
+  font-family: "Space Grotesk", Inter, sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--rc-brand);
+}
+.receipt .rc-co-sub {
+  font-size: 9.5px;
+  color: var(--rc-brand-soft);
+}
+.receipt .rc-no {
+  text-align: right;
+  line-height: 1.25;
+}
+.receipt .rc-no-label {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--rc-brand-soft);
+}
+.receipt .rc-no-value {
+  font-family: "Space Grotesk", Inter, sans-serif;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--rc-brand);
+}
+.receipt .rc-no-date {
+  font-size: 9.5px;
+  color: var(--rc-brand-soft);
+}
+
+/* Стороны договора */
+.receipt .rc-parties {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 10px;
+}
+.receipt .rc-party {
+  background: var(--rc-tint);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.receipt .rc-cap {
+  display: block;
+  font-size: 8.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--rc-brand-soft);
+  margin-bottom: 2px;
+}
+.receipt .rc-party-name {
+  font-weight: 600;
+  font-size: 11.5px;
+}
+.receipt .rc-party-line {
+  font-size: 9.5px;
+  color: #4d525c;
+}
+
+/* Изделие + услуги */
+.receipt .rc-item {
+  margin-top: 12px;
+  break-inside: avoid;
+}
+.receipt .rc-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--rc-brand);
+  color: #fff;
+  border-radius: 5px 5px 0 0;
+  padding: 5px 10px;
+}
+.receipt .rc-item-n {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.22);
+  font-size: 9px;
+  font-weight: 700;
+}
+.receipt .rc-item-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 10px;
+}
+.receipt .rc-item-fields b {
+  font-weight: 500;
+  opacity: 0.72;
+}
+
+.receipt .rc-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.receipt .rc-table th {
+  background: var(--rc-tint);
+  font-size: 8.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--rc-brand-soft);
+  text-align: center;
+  padding: 4px 6px;
+  border: 1px solid var(--rc-line);
+}
+.receipt .rc-table td {
+  padding: 4px 6px;
+  border: 1px solid var(--rc-line);
+  vertical-align: top;
+}
+.receipt .rc-table .rc-l {
+  text-align: left;
+}
+.receipt .rc-table .rc-r {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.receipt .rc-table .rc-c {
+  text-align: center;
+}
+.receipt .rc-table .rc-note {
+  color: #5b616c;
+  font-size: 9.5px;
+}
+/* Категория услуги — строкой над названием */
+.receipt .rc-table .rc-cat {
+  display: block;
+  color: #5b616c;
+  font-size: 8.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.receipt .rc-table .rc-strong {
+  font-weight: 600;
+}
+.receipt .rc-table tfoot td {
+  background: var(--rc-tint);
+  font-weight: 600;
+}
+.receipt .rc-empty {
+  margin-top: 12px;
+  font-weight: 600;
+}
+
+/* Сроки и итоги */
+.receipt .rc-money {
+  display: grid;
+  grid-template-columns: 1fr 240px;
+  gap: 16px;
+  margin-top: 14px;
+  break-inside: avoid;
+}
+.receipt .rc-terms-order p {
+  font-size: 10px;
+  margin-top: 1px;
+}
+.receipt .rc-params {
+  margin-top: 4px;
+  color: #4d525c;
+}
+.receipt .rc-total {
+  border: 1px solid var(--rc-line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.receipt .rc-total-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 10px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.receipt .rc-total-row + .rc-total-row {
+  border-top: 1px solid var(--rc-line);
+}
+.receipt .rc-total-grand {
+  background: var(--rc-brand);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 6px 10px;
+}
+.receipt .rc-total-due {
+  background: var(--rc-tint);
+  font-weight: 700;
+}
+.receipt .rc-words {
+  margin-top: 6px;
+  font-size: 10px;
+  color: #4d525c;
+}
+
+/* Условия */
+.receipt .rc-h2 {
+  font-family: "Space Grotesk", Inter, sans-serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--rc-brand);
+  letter-spacing: -0.01em;
+  margin: 14px 0 5px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--rc-line);
+}
+.receipt .rc-conditions ol {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 8.6px;
+  line-height: 1.45;
+  color: #464b55;
+  text-align: justify;
+}
+.receipt .rc-conditions li {
+  margin-bottom: 2.5px;
+}
+.receipt .rc-consent {
+  margin-top: 5px;
+  font-size: 8.6px;
+  line-height: 1.45;
+  color: #464b55;
+  text-align: justify;
+}
+
+/* Подписи */
+.receipt .rc-sign {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 28px;
+  margin-top: 14px;
+  break-inside: avoid;
+}
+.receipt .rc-sign-title {
+  font-size: 9.5px;
+  font-weight: 600;
+}
+.receipt .rc-sign-line {
+  margin-top: 20px;
+  border-bottom: 1px solid var(--rc-ink);
+}
+.receipt .rc-sign-cap {
+  margin-top: 2px;
+  font-size: 8.5px;
+  color: var(--rc-brand-soft);
+}
+.receipt .rc-issue {
+  margin-top: 6px;
+  break-inside: avoid;
+}
+.receipt .rc-issue-text {
+  font-size: 9.5px;
+  color: #464b55;
+}
+
+/* Подвал */
+.receipt .rc-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rc-line);
+  font-size: 8.5px;
+  color: var(--rc-brand-soft);
+}
+.receipt .rc-foot-logo {
+  height: 14px;
+  object-fit: contain;
+}
+
+/* ── Акт приёма-передачи: тот же бланк, что квитанция, плюс своя таблица ── */
+.act-sheet .act-lead {
+  margin-top: 12px;
+  margin-bottom: 8px;
+  font-size: 10px;
+  color: #4d525c;
+}
+.act-sheet .act-table th,
+.act-sheet .act-table td {
+  font-size: 10px;
+}
+.act-sheet .act-table .act-n {
+  width: 28px;
+  text-align: center;
+}
+.act-sheet .act-table .act-note {
+  width: 60mm;
+}
+/* Пустые строки под запись от руки — выше обычных */
+.act-sheet .act-table .act-blank td {
+  height: 22px;
+  color: var(--rc-brand-soft);
+}
+.act-sheet .act-state {
+  margin-top: 12px;
+}
+.act-sheet .act-line {
+  margin-top: 12px;
+  border-bottom: 1px solid var(--rc-line);
+}
+.act-sheet .act-sign {
+  margin-top: 22px;
+}
+
+/* ─────────────── Печать документов (квитанция-договор, акт) ───────────────
+   Раньше всё пряталось через `visibility: hidden`, а сам бланк выводился
+   `position: absolute`. Абсолютный блок браузер не умеет разбивать на
+   страницы: второй лист уходил пустым или пропадал совсем. Теперь прячем
+   лишнее через `display: none`, а бланк остаётся в обычном потоке — он
+   переносится по страницам сам.
+
+   `@page { margin: 0 }` убирает поля страницы, а вместе с ними и
+   колонтитулы браузера (адрес сайта и заголовок вкладки): рисовать их
+   становится негде. Отступы даёт сам бланк — .doc-print-area. */
+@media print {
+  @page {
+    size: A4;
+    margin: 0;
+  }
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+  /* Прячем интерфейс, оставляя цепочку родителей печатного листа видимой */
+  body > *:not(.doc-print-root),
+  .no-print {
+    display: none !important;
+  }
+  .doc-print-root {
+    position: static !important;
+    inset: auto !important;
+    overflow: visible !important;
+    background: none !important;
+    backdrop-filter: none !important;
+  }
+  .doc-print-area {
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 12mm 12mm 14mm !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+  /* Заливки шапок и итога печатаем как на экране, иначе бланк теряет вид */
+  .doc-print-area,
+  .doc-print-area * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  /* Блоки, которые нельзя рвать между листами */
+  .receipt .rc-item,
+  .receipt .rc-money,
+  .receipt .rc-sign,
+  .receipt .rc-issue,
+  .act-sheet .act-table,
+  .act-sheet .act-sign {
+    break-inside: avoid;
+  }
+  /* Условия — единственный длинный текст; ему разрыв разрешён, но не
+     сиротами: минимум две строки на каждой странице */
+  .receipt .rc-conditions li {
+    break-inside: avoid;
+    orphans: 2;
+    widows: 2;
+  }
+  /* На бумаге поджимаем бланк: цель — уложить квитанцию в один лист.
+     На экране размеры прежние, читать с монитора крупнее удобнее. */
+  .receipt {
+    font-size: 9.4px;
+    line-height: 1.42;
+  }
+  .receipt .rc-conditions ol,
+  .receipt .rc-consent {
+    font-size: 7.9px;
+    line-height: 1.34;
+  }
+  .receipt .rc-conditions li {
+    margin-bottom: 1.5px;
+  }
+  .receipt .rc-h2 {
+    margin-top: 8px;
+  }
+  .receipt .rc-sign,
+  .receipt .rc-issue {
+    margin-top: 10px;
+  }
+  .receipt .rc-foot {
+    margin-top: 10px;
+  }
+}
+
+/* Тонкий скроллбар */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(31, 18, 71, 0.18);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(31, 18, 71, 0.3);
+  background-clip: padding-box;
+}
+
+/* ─────────────── Канбан воронки ───────────────
+   Полосы прокрутки не должны спорить с карточками: внутри колонок они
+   появляются только при наведении, а общая горизонтальная — тонкая
+   и прижата к низу доски. */
+.kanban {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(31, 18, 71, 0.2) transparent;
+}
+.kanban::-webkit-scrollbar {
+  height: 8px;
+}
+.kanban::-webkit-scrollbar-track {
+  background: transparent;
+}
+.kanban::-webkit-scrollbar-thumb {
+  background: rgba(31, 18, 71, 0.16);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.kanban:hover::-webkit-scrollbar-thumb {
+  background: rgba(31, 18, 71, 0.3);
+  background-clip: padding-box;
+}
+
+/* Колонка: вертикальная полоса проявляется по наведению на неё */
+.kanban-col {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.2s;
+}
+.kanban-col:hover {
+  scrollbar-color: rgba(31, 18, 71, 0.22) transparent;
+}
+.kanban-col::-webkit-scrollbar {
+  width: 6px;
+}
+.kanban-col::-webkit-scrollbar-track {
+  background: transparent;
+}
+.kanban-col::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+  transition: background 0.2s;
+}
+.kanban-col:hover::-webkit-scrollbar-thumb {
+  background: rgba(31, 18, 71, 0.22);
+}

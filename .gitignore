@@ -1,0 +1,48 @@
+# Зависимости
+node_modules/
+.bun/
+
+# Сборки
+dist/
+build/
+.output/
+.vite/
+
+# Окружение
+.env
+.env.local
+*.env
+
+# Локальная БД (кластер Postgres для разработки)
+.pgdata/
+
+# Загруженные пользователями файлы (вложения сделок/клиентов)
+apps/api/uploads/
+uploads/
+
+# Дампы/бэкапы БД — не в репозиторий.
+# Узкие паттерны, чтобы не задеть Prisma-миграции (migration.sql).
+*.dump
+db-*.sql
+backup-*.sql
+uploads-*.tar.gz
+
+# Логи
+*.log
+logs/
+
+# Системное
+.DS_Store
+Thumbs.db
+
+# Артефакты сборки
+*.tsbuildinfo
+*.log.err
+
+# Снапшот демо-данных для статической демо-сборки (генерируется скриптом)
+apps/web/demo-api/
+
+# Служебное от сторожа интернет-ссылки (адрес меняется при каждом запуске)
+ССЫЛКА.txt
+.tunnel*.log
+postgres.log
