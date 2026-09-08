@@ -17,6 +17,8 @@ export const Role = z.enum([
   "MASTER_CLEAN",
   "MASTER_PAINT",
   "MASTER_REPAIR",
+  // Курьер (доработка 7): видит только свой маршрут доставки на сегодня
+  "COURIER",
 ]);
 export type Role = z.infer<typeof Role>;
 
@@ -28,6 +30,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   MASTER_CLEAN: "Мастер по химчистке",
   MASTER_PAINT: "Мастер по покраске",
   MASTER_REPAIR: "Мастер по ремонту",
+  COURIER: "Курьер",
 };
 
 /** Роли мастеров цеха — им открыт только раздел «Цех». */
@@ -42,6 +45,14 @@ export function isMaster(role?: Role): boolean {
   return !!role && MASTER_ROLES.includes(role);
 }
 
+/**
+ * Курьер ли это (доработка 7). Как и мастеру, ему открыт ровно один раздел —
+ * «Доставка» со своим маршрутом на день.
+ */
+export function isCourier(role?: Role): boolean {
+  return role === "COURIER";
+}
+
 /** Краткое описание роли — что доступно */
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   ADMIN: "Полный доступ, включая пользователей, настройки и журнал",
@@ -51,6 +62,8 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   MASTER_CLEAN: "Только «Цех» и «Светофор» по заказам в работе",
   MASTER_PAINT: "Только «Цех» и «Светофор» по заказам в работе",
   MASTER_REPAIR: "Только «Цех» и «Светофор» по заказам в работе",
+  COURIER:
+    "Только «Доставка»: свой маршрут на день, без денег и клиентской базы",
 };
 
 /**
@@ -88,6 +101,19 @@ export const ROLE_ACCESS: Record<string, Role[]> = {
   settings: ["ADMIN", "DIRECTOR"],
   audit: ["ADMIN", "DIRECTOR"],
   users: ["ADMIN"],
+
+  // ─── Доработка 7. Разделы видны, только когда включён их флаг ───
+  // (проверка флага — отдельно от роли, см. FEATURE_SECTIONS ниже).
+  /** Склад расходников: химия, краски, фурнитура */
+  materials: ["ADMIN", "DIRECTOR", "MANAGER"],
+  /** Зарплата и мотивация — деньги сотрудников, значит уровень «Финансов» */
+  payroll: ["ADMIN", "DIRECTOR"],
+  /** Доставка: маршруты курьеров. Курьеру это единственный раздел */
+  delivery: ["ADMIN", "DIRECTOR", "MANAGER", "EMPLOYEE", "COURIER"],
+  /** Жалобы и претензии — работает с ними тот же, кто ведёт клиента */
+  complaints: ["ADMIN", "DIRECTOR", "MANAGER", "EMPLOYEE"],
+  /** Журнал фискальных чеков (54-ФЗ) */
+  fiscal: ["ADMIN", "DIRECTOR"],
 };
 
 /** Проверка доступа роли к разделу */
@@ -1034,6 +1060,13 @@ export const SETTING_KEYS = {
   loyalty: "loyalty",
   /** Справочник статей расходов для «Финансов» */
   expenseCategories: "expenseCategories",
+  // ─── Доработка 7 ───
+  /** Флаги модулей доработки 7 — все по умолчанию выключены */
+  features: "features",
+  /** Шаблоны и правила автоуведомлений клиенту */
+  notify: "notify",
+  /** Параметры онлайн-кассы (54-ФЗ): режим, СНО, ставка НДС */
+  fiscal: "fiscal",
 } as const;
 
 export const companySettings = z.object({
@@ -1587,3 +1620,12 @@ export function clientStageHint(
   if (kind === "LOST") return "Заказ закрыт. Если это ошибка — напишите нам.";
   return "Заказ в работе. Менеджер держит его на контроле.";
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Доработка 7 (не согласована с заказчиком)
+//
+//  Схемы, справочники и чистая логика десяти модулей вынесены в отдельный
+//  файл: откат общей части — удалить `dorabotka7.ts` и строку ниже.
+//  Реэкспорт стоит в конце файла намеренно — модуль пользуется round2 отсюда.
+// ═══════════════════════════════════════════════════════════════════════════
+export * from "./dorabotka7";

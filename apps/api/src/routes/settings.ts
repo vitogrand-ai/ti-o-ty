@@ -2,7 +2,9 @@ import {
   SETTING_KEYS,
   companySettings,
   expenseCategoriesInput,
+  fiscalSettings,
   lostReasonsInput,
+  notifySettings,
 } from "@crmbase/shared";
 import { Hono } from "hono";
 import type { z } from "zod";
@@ -18,6 +20,11 @@ const VALIDATORS: Record<string, z.ZodTypeAny> = {
   [SETTING_KEYS.company]: companySettings,
   [SETTING_KEYS.lostReasons]: lostReasonsInput,
   [SETTING_KEYS.expenseCategories]: expenseCategoriesInput,
+  // Доработка 7. Флаги модулей сюда намеренно не попали: их переключает
+  // отдельный роут /api/features, который сбрасывает кеш флагов. Через общий
+  // PUT настроек их можно было бы записать в обход этого сброса.
+  [SETTING_KEYS.notify]: notifySettings,
+  [SETTING_KEYS.fiscal]: fiscalSettings,
 };
 
 // Чтение настроек как карты key→value (доступно управляющим ролям —

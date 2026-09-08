@@ -33,6 +33,18 @@ import { tasks } from "./routes/tasks";
 import { users } from "./routes/users";
 import { workshop } from "./routes/workshop";
 
+// ─── Доработка 7 (за флагами; см. lib/features.ts) ───
+import { branches } from "./routes/branches";
+import { complaints } from "./routes/complaints";
+import { delivery } from "./routes/delivery";
+import { exchange } from "./routes/exchange";
+import { features } from "./routes/features";
+import { fiscal } from "./routes/fiscal";
+import { materials } from "./routes/materials";
+import { notify } from "./routes/notify";
+import { payroll } from "./routes/payroll";
+import { units } from "./routes/units";
+
 export interface AppOptions {
   /** Логи запросов. В тестах выключаем, чтобы не шуметь. */
   logger?: boolean;
@@ -149,6 +161,22 @@ export function createApp(opts: AppOptions = {}): Hono {
   api.route("/inbox", inbox);
   api.route("/workshop", workshop);
   api.route("/settings", settings);
+
+  // ─── Доработка 7 ───
+  // Роуты смонтированы всегда, но каждый закрыт `requireFeature(...)`: при
+  // выключенном модуле они отвечают 404, как будто раздела не существует.
+  // Так прод получает тот же код, что и ветка, и ничего не делает, пока
+  // владелец не включит модуль в «Настройки → Модули».
+  api.route("/features", features);
+  api.route("/notify", notify);
+  api.route("/fiscal", fiscal);
+  api.route("/units", units);
+  api.route("/materials", materials);
+  api.route("/payroll", payroll);
+  api.route("/delivery", delivery);
+  api.route("/complaints", complaints);
+  api.route("/branches", branches);
+  api.route("/exchange", exchange);
 
   // ─── Публичные роуты (без входа в CRM) ───
   // Страница заказа по неугадываемому токену и заявки с сайта. Авторизации

@@ -3,11 +3,16 @@
  * группировка по месяцам — в бизнес-таймзоне (BUSINESS_UTC_OFFSET), чтобы
  * выручка не «утекала» между месяцами на границах.
  */
-import { npsScore as npsValue } from "@crmbase/shared";
+import {
+  COMPLAINT_OPEN_STATUSES,
+  complaintRate,
+  npsScore as npsValue,
+} from "@crmbase/shared";
 import { Hono } from "hono";
 import { requireAuth, requireManager } from "../auth";
 import { prisma } from "../db";
 import { BUSINESS_UTC_OFFSET, parsePeriodDate } from "../lib/dates";
+import { isFeatureOn } from "../lib/features";
 import {
   TARGET_FIRST_RESPONSE_MIN,
   dialogOwner,
@@ -28,6 +33,53 @@ function period(c: { req: { query: (k: string) => string | undefined } }) {
   return {
     ...(from ? { gte: from } : {}),
     ...(to ? { lte: to } : {}),
+  };
+}
+
+/**
+ * Метрика «Жалобы» (доработка 7, п. 8).
+ *
+ * Доля считается от числа заказов того же периода — это ответ на вопрос
+ * «часто ли мы ошибаемся», а не «сколько жалоб пришло». Средний срок решения
+ * берём только по закрытым претензиям: открытая ещё не имеет срока, и её
+ * возраст занижал бы показатель.
+ */
+async function complaintsSummary(
+  p: Record<string, Date>,
+  dealsInPeriod: number,
+) {
+  const hasPeriod = Object.keys(p).length > 0;
+  const where = hasPeriod ? { createdAt: p } : {};
+
+  const [total, open, rows, compensation] = await Promise.all([
+    prisma.complaint.count({ where }),
+    prisma.complaint.count({
+      where: { ...where, status: { in: COMPLAINT_OPEN_STATUSES } },
+    }),
+    prisma.complaint.findMany({
+      where: { ...where, resolvedAt: { not: null } },
+      select: { createdAt: true, resolvedAt: true },
+    }),
+    prisma.complaint.aggregate({ where, _sum: { compensation: true } }),
+  ]);
+
+  const hours = rows
+    .map((r) =>
+      r.resolvedAt
+        ? (r.resolvedAt.getTime() - r.createdAt.getTime()) / 3_600_000
+        : 0,
+    )
+    .filter((h) => h > 0);
+
+  return {
+    total,
+    open,
+    resolved: rows.length,
+    rate: complaintRate(total, dealsInPeriod),
+    avgResolveHours: hours.length
+      ? Math.round(hours.reduce((a, b) => a + b, 0) / hours.length)
+      : null,
+    compensation: compensation._sum.compensation?.toNumber() ?? 0,
   };
 }
 
@@ -171,7 +223,15 @@ analytics.get("/summary", async (c) => {
   const wonAmount = wonAgg._sum.amount?.toNumber() ?? 0;
   const wonContractorSum = wonAgg._sum.contractorSum?.toNumber() ?? 0;
 
+  // Жалобы (доработка 7, п. 8). Плитка появляется только при включённом
+  // модуле: пока он выключен, отдаём null, и дашборд её не рисует — пустой
+  // «0 жалоб» врал бы, что учёт ведётся.
+  const complaints = (await isFeatureOn("complaints"))
+    ? await complaintsSummary(createdAt, byKind.length)
+    : null;
+
   return c.json({
+    complaints,
     dealsTotal: byKind.length,
     dealsOpen: counts.OPEN,
     dealsWon: counts.WON,

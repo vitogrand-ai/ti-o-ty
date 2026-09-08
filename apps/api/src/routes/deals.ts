@@ -40,6 +40,10 @@ import {
 import { newPortalToken } from "../lib/portal";
 import { serialize } from "../lib/serialize";
 import { readCompany } from "../lib/settings";
+// ─── Доработка 7 (за флагами; при выключенном модуле вызовы ничего не делают) ───
+import { autoReceiptForPayment } from "../lib/fiscal";
+import { notifyStageChanged } from "../lib/notify";
+import { writeOffForDeal } from "../lib/stock";
 
 export const deals = new Hono();
 
@@ -562,6 +566,29 @@ deals.patch("/:id/stage", zValidator("json", dealStageUpdate), async (c) => {
   // повторный перевод в «Выдан» задачи не задваивает.
   if (stage.kind === "WON") await scheduleAfterSale(id);
 
+  // ─── Доработка 7 ───
+  // Каждый вызов сам проверяет свой флаг и при выключенном модуле ничего не
+  // делает. Обёрнуты в try как лояльность выше и по той же причине: этап уже
+  // сохранён, и падение побочной автоматики не должно превращаться в «не
+  // удалось перенести карточку».
+  try {
+    // Клиенту: «заказ принят» на приёмке, «заказ готов» на выдаче
+    await notifyStageChanged(id, {
+      id: stage.id,
+      name: stage.name,
+      revenueStart: stage.revenueStart,
+      kind: stage.kind,
+    });
+    // Списание расходников по нормам — один раз на заказ, при выдаче
+    if (stage.kind === "WON") await writeOffForDeal(id, c.get("user").name);
+  } catch (err) {
+    log("error", {
+      event: "dorabotka7OnStageFailed",
+      dealId: id,
+      err: String(err),
+    });
+  }
+
   return c.json(serialize(updated));
 });
 
@@ -644,6 +671,12 @@ deals.post("/:id/payments", zValidator("json", paymentInput), async (c) => {
       note: i.note || null,
     },
   });
+
+  // Доработка 7: чек по 54-ФЗ. Функция сама проверяет флаг модуля и настройку
+  // «пробивать автоматически», а свои ошибки гасит в лог — недоступный
+  // оператор фискальных данных не должен мешать принять деньги от клиента.
+  await autoReceiptForPayment(payment.id);
+
   return c.json(serialize(payment), 201);
 });
 

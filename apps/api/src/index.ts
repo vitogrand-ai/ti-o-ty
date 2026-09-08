@@ -2,6 +2,7 @@ import { startConnectors } from "./connectors";
 import { createApp } from "./app";
 import { log } from "./lib/log";
 import { startLoyaltyJobs } from "./lib/loyaltyJobs";
+import { startNotifyJobs } from "./lib/notify";
 
 // Глобальные точки перехвата: одна упавшая фоновая задача не должна ронять API.
 // Сюда же подключается Sentry/GlitchTip (captureException) при необходимости.
@@ -33,6 +34,12 @@ startLoyaltyJobs();
 // по IMAP, WhatsApp (Wazzup) и формы сайта приходят вебхуками. Каналы без
 // ключей просто не поднимаются.
 startConnectors();
+
+// Автоуведомления клиенту (доработка 7): досылка отложенного тихими часами,
+// напоминания о невыкупленных заказах и просьба об отзыве после выдачи.
+// Прогон начинается с проверки флага модуля — пока он выключен, это одно
+// дешёвое чтение настройки раз в полчаса и ни одного сообщения наружу.
+startNotifyJobs();
 
 // Адрес прослушивания. В проде за nginx API слушает только localhost
 // (API_HOST=127.0.0.1) — иначе порт 3002 торчал бы в интернет в обход
