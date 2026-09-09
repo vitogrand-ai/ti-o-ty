@@ -37,8 +37,10 @@ import { useAuth } from "../lib/auth";
 import { ConfirmDialog, Modal } from "./Modal";
 import { DealAct } from "./DealAct";
 import { DealFiles, dealItemLabel, dealItemLabels } from "./DealFiles";
+import { DealLabels } from "./DealLabels";
 import { DealPublicLink } from "./DealPublicLink";
 import { DealReceipt } from "./DealReceipt";
+import { useFeature } from "../lib/queries7";
 import { Loading, SourceTag, StageBadge } from "./ui";
 import { WorkshopPanel } from "./Workshop";
 import { DealForm } from "../pages/forms/DealForm";
@@ -66,6 +68,9 @@ export function DealDetails({
   const [editOpen, setEditOpen] = useState(false);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [actOpen, setActOpen] = useState(false);
+  // Доработка 7: печать этикеток со штрих-кодами изделий
+  const [labelsOpen, setLabelsOpen] = useState(false);
+  const hasBarcodes = useFeature("barcodes");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [lostFor, setLostFor] = useState<string | null>(null); // stageId для LOST
   const [lostReason, setLostReason] = useState(LOST_REASONS[0]);
@@ -551,6 +556,16 @@ export function DealDetails({
           >
             🖨 Акт
           </button>
+          {/* Этикетки — только при включённом модуле штрих-кодов */}
+          {hasBarcodes && (
+            <button
+              type="button"
+              className="btn-outline"
+              onClick={() => setLabelsOpen(true)}
+            >
+              🏷 Этикетки
+            </button>
+          )}
           <button
             type="button"
             className="btn-outline"
@@ -570,6 +585,10 @@ export function DealDetails({
       )}
 
       {actOpen && <DealAct deal={deal} onClose={() => setActOpen(false)} />}
+
+      {labelsOpen && (
+        <DealLabels dealId={deal.id} onClose={() => setLabelsOpen(false)} />
+      )}
 
       {/* Причина отказа при переводе в LOST */}
       <Modal

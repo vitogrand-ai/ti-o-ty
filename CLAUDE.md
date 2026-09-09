@@ -73,9 +73,19 @@ bun run test:integration   # интеграционные на реальной 
   серверный HTML (`lib/publicPage.ts`), а не SPA: общий API за пределы CRM не
   выносим.
 - **Правила — отдельно от БД.** Чистую логику держим в `lib/*` без импорта
-  prisma (`portal.ts`, `dialogQuality.ts`, `siteLead.ts`, `afterSaleText.ts`) —
-  она покрывается unit-тестами без Docker, а работа с базой живёт рядом
-  (`afterSale.ts`) и проверяется интеграционно.
+  prisma (`portal.ts`, `dialogQuality.ts`, `siteLead.ts`, `afterSaleText.ts`,
+  `notifyRules.ts`, `unitRules.ts`, `commerceml.ts`) — она покрывается
+  unit-тестами без Docker, а работа с базой живёт рядом (`afterSale.ts`,
+  `notify.ts`, `units.ts`) и проверяется интеграционно.
+- **Доработка 7 — за флагами.** Десять несогласованных модулей
+  (автоуведомления, SMS, касса 54-ФЗ, штрих-коды, склад, зарплата, курьеры,
+  жалобы, PWA, филиалы и 1С) включаются в `Setting['features']` и по
+  умолчанию выключены. Новый код доработки живёт в отдельных файлах
+  (`packages/shared/src/dorabotka7.ts`, `apps/web/src/lib/{types7,queries7}.ts`,
+  `apps/web/src/components/Settings7.tsx`), чтобы откат был точечным. Роуты
+  закрыты `requireFeature(...)` из `lib/features.ts` и при выключенном модуле
+  отвечают 404, а не 403: раздела для внешнего наблюдателя не существует.
+  Порядок отката — в `ДОРАБОТКА-7.md`.
 
 ## Секреты
 

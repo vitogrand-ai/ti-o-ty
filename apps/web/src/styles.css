@@ -556,3 +556,105 @@
 .kanban-col:hover::-webkit-scrollbar-thumb {
   background: rgba(31, 18, 71, 0.22);
 }
+
+/* ───────────────── Этикетки изделий (доработка 7, п. 4) ─────────────────
+   Лист A4 режется на наклейки 58×40 мм — ходовой размер термоэтикетки и
+   самоклеящегося листа. Сетка задана в миллиметрах, а не в долях, иначе при
+   печати ряды «уползают» относительно перфорации листа. */
+.labels .lbl-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 58mm);
+  gap: 4mm;
+  justify-content: center;
+}
+
+.labels .lbl {
+  width: 58mm;
+  height: 40mm;
+  padding: 2mm 2.5mm;
+  border: 0.3mm dashed rgba(31, 18, 71, 0.35);
+  border-radius: 1.5mm;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  overflow: hidden;
+  /* Наклейку нельзя разрывать между листами: половина кода не читается */
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.labels .lbl-top {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 8pt;
+  color: #1f1247;
+}
+.labels .lbl-num {
+  font-weight: 700;
+}
+/* Номер изделия в заказе: приёмщик ищет «вторую пару из трёх» глазами */
+.labels .lbl-pos {
+  min-width: 5mm;
+  padding: 0 1mm;
+  border-radius: 999px;
+  background: #1f1247;
+  color: #fff;
+  font-size: 7pt;
+  font-weight: 700;
+  text-align: center;
+}
+
+.labels .lbl-item {
+  width: 100%;
+  font-size: 8.5pt;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  /* Длинная подпись изделия обрезается двумя строками: важнее, чтобы код
+     остался на своём месте и не съехал за край наклейки */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.labels .lbl-client {
+  width: 100%;
+  font-size: 7pt;
+  color: rgba(31, 18, 71, 0.6);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.labels .lbl-bars {
+  display: block;
+  /* Тихие зоны по краям кода — без них сканер теряет начало и конец */
+  margin: 0 2mm;
+}
+
+.labels .lbl-bottom {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 7pt;
+  color: rgba(31, 18, 71, 0.7);
+}
+.labels .lbl-code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  letter-spacing: 0.02em;
+}
+
+@media print {
+  /* Рамка нужна только на экране как ориентир реза: на самоклеящемся листе
+     наклейки уже разделены высечкой, а лишняя линия пачкает край */
+  .labels .lbl {
+    border-color: transparent;
+  }
+}

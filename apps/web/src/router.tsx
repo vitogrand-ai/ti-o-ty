@@ -170,6 +170,57 @@ const auditRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/AuditPage"), "AuditPage"),
 });
 
+// ─── Доработка 7 ───
+// Маршруты объявлены всегда, а пункты меню появляются только при включённом
+// модуле (Layout сверяется с флагами). Сами страницы тоже проверяют флаг и при
+// выключенном модуле показывают объяснение вместо пустого экрана: по прямой
+// ссылке из закладок сюда можно попасть и с выключенным разделом.
+
+const deliveryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/delivery",
+  validateSearch: (s: Record<string, unknown>) => ({
+    date: typeof s.date === "string" ? s.date : undefined,
+  }),
+  component: lazyRouteComponent(
+    () => import("./pages/DeliveryPage"),
+    "DeliveryPage",
+  ),
+});
+
+const materialsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/materials",
+  component: lazyRouteComponent(
+    () => import("./pages/MaterialsPage"),
+    "MaterialsPage",
+  ),
+});
+
+const complaintsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/complaints",
+  validateSearch: (s: Record<string, unknown>) => ({
+    open: typeof s.open === "string" ? s.open : undefined,
+  }),
+  component: lazyRouteComponent(
+    () => import("./pages/ComplaintsPage"),
+    "ComplaintsPage",
+  ),
+});
+
+const payrollRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/payroll",
+  validateSearch: (s: Record<string, unknown>) => ({
+    period: typeof s.period === "string" ? s.period : undefined,
+  }),
+  component: lazyRouteComponent(
+    () => import("./pages/PayrollPage"),
+    "PayrollPage",
+  ),
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   funnelRoute,
@@ -187,6 +238,11 @@ const routeTree = rootRoute.addChildren([
   settingsRoute,
   usersRoute,
   auditRoute,
+  // Доработка 7
+  deliveryRoute,
+  materialsRoute,
+  complaintsRoute,
+  payrollRoute,
 ]);
 
 export const router = createRouter({

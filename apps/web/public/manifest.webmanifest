@@ -1,0 +1,40 @@
+{
+  "name": "Ти-О-Ту CRM",
+  "short_name": "Ти-О-Ту",
+  "description": "CRM химчистки обуви и ремонта сумок: заказы, цех, доставка",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#ffffff",
+  "theme_color": "#000CBF",
+  "lang": "ru",
+  "icons": [
+    {
+      "src": "/logo-mark.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Цех",
+      "short_name": "Цех",
+      "description": "Светофор изделий в работе",
+      "url": "/workshop"
+    },
+    {
+      "name": "Доставка",
+      "short_name": "Маршрут",
+      "description": "Маршрут курьера на день",
+      "url": "/delivery"
+    }
+  ]
+}

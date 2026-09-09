@@ -1,9 +1,16 @@
-import { ROLE_LABELS, canAccess } from "@crmbase/shared";
+import {
+  FEATURE_DEFAULTS,
+  ROLE_LABELS,
+  canAccess,
+  featureEnabled,
+} from "@crmbase/shared";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import clsx from "clsx";
 import { type ReactNode, useEffect, useState } from "react";
 import { useAuth } from "../lib/auth";
+import { usePwa } from "../lib/pwa";
 import { useInboxUnread } from "../lib/queries";
+import { useFeatures } from "../lib/queries7";
 import { GlobalSearch } from "./GlobalSearch";
 import { NotificationBell } from "./NotificationBell";
 
@@ -57,6 +64,31 @@ const NAV: NavItem[] = [
     section: "finance",
   },
   { to: "/reports", label: "Отчёты", icon: <IconChart />, section: "reports" },
+  // ─── Доработка 7. Появляются, только когда включён их модуль ───
+  {
+    to: "/delivery",
+    label: "Доставка",
+    icon: <IconTruck />,
+    section: "delivery",
+  },
+  {
+    to: "/materials",
+    label: "Склад",
+    icon: <IconFlask />,
+    section: "materials",
+  },
+  {
+    to: "/complaints",
+    label: "Жалобы",
+    icon: <IconAlert />,
+    section: "complaints",
+  },
+  {
+    to: "/payroll",
+    label: "Зарплата",
+    icon: <IconCoins />,
+    section: "payroll",
+  },
   {
     to: "/settings",
     label: "Настройки",
@@ -75,9 +107,16 @@ export function Layout() {
     .slice(0, 2)
     .join("")
     .toUpperCase();
+  // Модули доработки 7: раздел показываем, только если владелец включил его
+  // в «Настройки → Модули». Роль решает, кому раздел доступен, флаг — есть ли
+  // он вообще. Разделы вне доработки 7 флагом не ограничены.
+  const features = useFeatures().data ?? FEATURE_DEFAULTS;
+  // Установка CRM как приложения — подключается и снимается по своему флагу
+  usePwa();
   const nav = NAV.filter(
     (i) =>
       canAccess(i.section, user?.role) &&
+      featureEnabled(i.section, features) &&
       // Кому открыты «Финансы», тот видит отчёты их вкладкой — второй пункт
       // меню на то же место только путал бы
       !(i.to === "/reports" && canAccess("finance", user?.role)),
@@ -391,6 +430,50 @@ function IconGear() {
     <>
       <circle cx="12" cy="12" r="3" />
       <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1Z" />
+    </>,
+  );
+}
+
+// ─── Иконки разделов доработки 7 ───
+
+function IconTruck() {
+  return base(
+    <>
+      <path d="M3 7h11v9H3z" />
+      <path d="M14 10h4l3 3v3h-7" />
+      <circle cx="7.5" cy="18" r="1.6" />
+      <circle cx="17.5" cy="18" r="1.6" />
+    </>,
+  );
+}
+
+function IconFlask() {
+  return base(
+    <>
+      <path d="M10 3h4" />
+      <path d="M10.5 3v6L5 18a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 18l-5.5-9V3" />
+      <path d="M7.5 14h9" />
+    </>,
+  );
+}
+
+function IconAlert() {
+  return base(
+    <>
+      <path d="M12 4 3 19h18L12 4z" />
+      <path d="M12 10v4" />
+      <path d="M12 17h.01" />
+    </>,
+  );
+}
+
+function IconCoins() {
+  return base(
+    <>
+      <ellipse cx="9" cy="7" rx="6" ry="3" />
+      <path d="M3 7v5c0 1.7 2.7 3 6 3s6-1.3 6-3V7" />
+      <path d="M9 15c-3.3 0-6-1.3-6-3v5c0 1.7 2.7 3 6 3 1 0 2-.1 2.8-.4" />
+      <circle cx="17" cy="16" r="4" />
     </>,
   );
 }

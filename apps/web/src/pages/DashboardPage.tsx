@@ -3,8 +3,9 @@
  * фильтр периода (сегодня…всё время + произвольный), плитки метрик
  * (сумма заказов, выручка, прибыль, конверсия, ср. чек, клиенты, задачи,
  * оплаты), строка воронки по этапам, динамика выручки, источники клиентов,
- * топ услуг и сервисные метрики (отзывы; жалобы/t ответа/лояльность — заглушки
- * до появления данных).
+ * топ услуг и сервисные метрики (отзывы, время ответа, лояльность, NPS).
+ * Блок «Жалобы» появляется, только когда включён одноимённый модуль
+ * доработки 7: без него метрики нет, а не «ноль жалоб».
  */
 import { Navigate } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -49,6 +50,9 @@ export function DashboardPage() {
   // Мастерам цеха открыт только «Цех» — туда и отправляем со старта
   if (user?.role?.startsWith("MASTER_"))
     return <Navigate to="/workshop" search={{ open: undefined }} replace />;
+  // Курьеру (доработка 7) открыт только маршрут на день
+  if (user?.role === "COURIER")
+    return <Navigate to="/delivery" search={{ date: undefined }} replace />;
   return <DashboardContent />;
 }
 
@@ -196,6 +200,45 @@ function DashboardContent() {
           accent="brand"
         />
       </div>
+
+      {/* Жалобы (доработка 7, п. 8). Блока нет, пока модуль выключен: пустая
+          плитка «0 жалоб» выглядела бы как показатель качества, хотя на деле
+          означала бы только, что учёт не ведётся. */}
+      {s?.complaints && (
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard
+            label="Жалобы"
+            value={num(s.complaints.total)}
+            hint={
+              s.complaints.rate === null
+                ? "за период"
+                : `${s.complaints.rate}% от заказов периода`
+            }
+            accent={s.complaints.total > 0 ? "rose" : "emerald"}
+          />
+          <StatCard
+            label="Открытых претензий"
+            value={num(s.complaints.open)}
+            hint={s.complaints.open > 0 ? "ждут разбора" : "все разобраны"}
+            accent={s.complaints.open > 0 ? "amber" : "emerald"}
+          />
+          <StatCard
+            label="Срок решения"
+            value={
+              s.complaints.avgResolveHours === null
+                ? "—"
+                : fmtMinutes(s.complaints.avgResolveHours * 60)
+            }
+            hint="в среднем по закрытым"
+          />
+          <StatCard
+            label="Компенсации"
+            value={money(s.complaints.compensation)}
+            hint="выплачено клиентам за период"
+            accent="rose"
+          />
+        </div>
+      )}
 
       {/* Заявки за период — сколько сделок и на какие суммы (п.5) */}
       <div className="card mt-6 p-5">

@@ -13,6 +13,13 @@ import {
 } from "@crmbase/shared";
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../components/Modal";
+import {
+  BranchesEditor,
+  ExchangeBlock,
+  FiscalEditor,
+  ModulesEditor,
+  NotifyEditor,
+} from "../components/Settings7";
 import { Loading, PageHeader, SourceTag } from "../components/ui";
 import {
   useCategories,
@@ -43,12 +50,20 @@ export function SettingsPage() {
         <div className="space-y-6">
           <PipelinesEditor />
           <LoyaltyEditor />
+          {/* Доработка 7: блоки появляются по мере включения модулей */}
+          <NotifyEditor />
+          <BranchesEditor />
         </div>
         <div className="space-y-6">
           <SourcesEditor />
           <CategoriesEditor />
           <CompanyEditor />
           <ChannelsStatus />
+          {/* Выключатель всей доработки 7 — сразу под каналами,
+              чтобы владелец нашёл его, не листая страницу */}
+          <ModulesEditor />
+          <FiscalEditor />
+          <ExchangeBlock />
         </div>
       </div>
     </div>

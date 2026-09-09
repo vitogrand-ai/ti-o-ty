@@ -14,12 +14,14 @@ import { workshopStatus } from "@crmbase/shared";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useState } from "react";
+import { BarcodeScan } from "../components/BarcodeScan";
 import { StatusDot, StatusLegend } from "../components/WorkshopDot";
 import { WorkshopPanel } from "../components/Workshop";
 import { ErrorState, Loading, PageHeader } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { date } from "../lib/format";
 import { useWorkshopDeals } from "../lib/queries";
+import { useFeature } from "../lib/queries7";
 import type { WorkshopDeal } from "../lib/types";
 
 export function WorkshopPage() {
@@ -30,6 +32,7 @@ export function WorkshopPage() {
   const isMaster = !!user?.role?.startsWith("MASTER_");
   const [all, setAll] = useState(false);
   const deals = useWorkshopDeals(isMaster ? false : all);
+  const hasBarcodes = useFeature("barcodes");
 
   if (deals.isLoading) return <Loading />;
   if (deals.isError)
@@ -56,15 +59,26 @@ export function WorkshopPage() {
         title="Цех"
         subtitle="Изделия в работе и светофор по каждой вещи"
         actions={
-          !isMaster && (
-            <button
-              type="button"
-              className="btn-outline"
-              onClick={() => setAll((v) => !v)}
-            >
-              {all ? "Только цех" : "Все заказы в работе"}
-            </button>
-          )
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Доработка 7: сканер этикеток. Мастеру он нужен даже больше,
+                чем офису, — вещь в руках, а карточку надо найти за секунду */}
+            {hasBarcodes && (
+              <BarcodeScan
+                onFound={(hit) =>
+                  navigate({ to: "/workshop", search: { open: hit.deal.id } })
+                }
+              />
+            )}
+            {!isMaster && (
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={() => setAll((v) => !v)}
+              >
+                {all ? "Только цех" : "Все заказы в работе"}
+              </button>
+            )}
+          </div>
         }
       />
 

@@ -13,6 +13,8 @@ import type {
   Role,
   StageKind,
 } from "@crmbase/shared";
+// Доработка 7: блок «Жалобы» в сводке дашборда
+import type { DashboardComplaints } from "./types7";
 
 export interface Source {
   id: string;
@@ -416,6 +418,11 @@ export interface Summary {
   /** Среднее время первого ответа клиенту, минуты */
   avgResponseMin: number | null;
   responseSamples: number;
+  /**
+   * Жалобы за период (доработка 7). null — модуль выключен: плитку не рисуем,
+   * потому что «0 жалоб» врал бы, будто учёт ведётся.
+   */
+  complaints: DashboardComplaints | null;
 }
 
 export interface FinanceDebtor {
