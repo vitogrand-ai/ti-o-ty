@@ -143,13 +143,16 @@ function DashboardContent() {
           hint={`${num(s?.wonCount ?? 0)} принято в работу за период`}
           accent="emerald"
         />
+        {/* Прибыль = выручка минус все статьи расходов и расчёты с цехом.
+            Подпись перечисляет вычтенное: расходы помесячные, и по короткому
+            фильтру (день, неделя) вычитается месяц целиком */}
         <StatCard
           label="Прибыль"
           value={money(s?.profit ?? 0)}
           hint={
-            s?.wonContractorSum
-              ? `после расчёта с цехом (${money(s.wonContractorSum)})`
-              : "расходы на цех не внесены"
+            (s?.expensesSum ?? 0) + (s?.wonContractorSum ?? 0) > 0
+              ? `минус расходы ${money(s?.expensesSum ?? 0)} и цех ${money(s?.wonContractorSum ?? 0)}`
+              : "расходы за период не внесены"
           }
           accent="amber"
         />
@@ -172,14 +175,13 @@ function DashboardContent() {
 
       {/* Вторая строка: объём, потери и база */}
       <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {/* Заявки в работе (доработка 6, п. 3). Показываем то, что ещё не
-            стало выручкой: как только карточку переносят в «Приёмку», её
-            сумма уходит отсюда в «Выручку». Раньше здесь была вся воронка,
-            и одни и те же деньги считались на экране дважды. */}
+        {/* Сумма заявок — весь канбан за период, кроме «Неквала»
+            (14.09.2026). Перенос карточки по рабочим этапам её не меняет:
+            заявка была и осталась, меняется только её судьба. */}
         <StatCard
           label="Сумма заявок"
-          value={money(s?.inWorkAmount ?? 0)}
-          hint={`в работе, ещё не в выручке · ${num(s?.inWorkCount ?? 0)} заказов`}
+          value={money(s?.leadsAmount ?? 0)}
+          hint={`все колонки, кроме неквала · ${num(s?.leadsCount ?? 0)} заказов`}
         />
         <StatCard
           label="Упущенная выручка"
@@ -285,11 +287,7 @@ function DashboardContent() {
             <p className="mt-1 font-display text-2xl font-semibold">
               {num(s?.dealsOpen ?? 0)}
             </p>
-            {/* Сумма — только по тем, кто ещё не дошёл до приёмки: остальные
-                открытые заказы уже посчитаны в выручке выше */}
-            <p className="text-xs text-ink-900/40">
-              не в выручке: {money(s?.inWorkAmount ?? 0)}
-            </p>
+            <p className="text-xs text-ink-900/40">новые + в работе</p>
           </div>
         </div>
       </div>

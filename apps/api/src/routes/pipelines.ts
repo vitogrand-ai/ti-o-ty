@@ -171,6 +171,7 @@ pipelines.post(
         position: (maxPos._max.position ?? -1) + 1,
         revenueStart: input.revenueStart ?? false,
         isWorkshop: input.isWorkshop ?? false,
+        isJunk: input.isJunk ?? false,
       },
     });
     // Признак «выручка отсюда» в воронке один — снимаем его с прочих этапов
@@ -198,6 +199,7 @@ pipelines.put(
         ...(input.isWorkshop !== undefined
           ? { isWorkshop: input.isWorkshop }
           : {}),
+        ...(input.isJunk !== undefined ? { isJunk: input.isJunk } : {}),
       },
     });
     if (input.revenueStart) {

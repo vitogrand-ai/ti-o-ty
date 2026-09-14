@@ -187,6 +187,8 @@ export const stageInput = z.object({
   revenueStart: z.boolean().optional(),
   /** На этом этапе изделия лежат в цехе — включается «Светофор» */
   isWorkshop: z.boolean().optional(),
+  /** Нецелевой этап («Неквал»): его сделки не считаются заявками */
+  isJunk: z.boolean().optional(),
 });
 export type StageInput = z.infer<typeof stageInput>;
 

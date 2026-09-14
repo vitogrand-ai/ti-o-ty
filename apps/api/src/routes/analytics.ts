@@ -12,7 +12,8 @@ import { Hono } from "hono";
 import { requireAuth, requireManager } from "../auth";
 import { prisma } from "../db";
 import { BUSINESS_UTC_OFFSET, parsePeriodDate } from "../lib/dates";
-import { pendingLeads } from "../lib/dealMetrics";
+import { leadsTotal } from "../lib/dealMetrics";
+import { expensesTotal } from "../lib/expenses";
 import { isFeatureOn } from "../lib/features";
 import {
   TARGET_FIRST_RESPONSE_MIN,
@@ -128,14 +129,13 @@ analytics.get("/summary", async (c) => {
     loyaltyAgg,
     responseMsgs,
   ] = await Promise.all([
-    // Сделки за период (по созданию): тип этапа, момент приёмки и сумма —
-    // из них считаются и разрез воронки, и «заявки в работе»
+    // Сделки за период (по созданию): тип этапа, признак нецелевого этапа и
+    // сумма — из них считаются и разрез воронки, и «сумма заявок»
     prisma.deal.findMany({
       where: { ...(hasPeriod ? { createdAt } : {}) },
       select: {
         amount: true,
-        acceptedAt: true,
-        stage: { select: { kind: true } },
+        stage: { select: { kind: true, isJunk: true } },
       },
     }),
     // Выручка периода: заказы, принятые в работу (см. revenueWhere)
@@ -226,17 +226,15 @@ analytics.get("/summary", async (c) => {
   }
 
   /**
-   * Заявки в работе — деньги, которые ещё НЕ стали выручкой (доработка 6,
-   * п. 3). Заказ уходит отсюда в момент приёмки изделия: до правки он
-   * оставался в «сумме заявок» и одновременно попадал в «выручку», то есть
-   * одни и те же деньги показывались на дашборде дважды и не уменьшались
-   * при переносе карточки по воронке. Правило — в lib/dealMetrics.ts.
+   * Сумма заявок — все колонки канбана за период, кроме нецелевых
+   * («Неквал»), как просил владелец 14.09.2026. Перенос карточки по рабочим
+   * этапам сумму не меняет: приёмка, цех и выдача — это судьба заявки, а не
+   * повод убрать её из спроса. Правило — в lib/dealMetrics.ts.
    */
-  const inWork = pendingLeads(
+  const leads = leadsTotal(
     byKind.map((d) => ({
       amount: d.amount.toNumber(),
-      stageKind: d.stage.kind,
-      acceptedAt: d.acceptedAt,
+      isJunkStage: d.stage.isJunk,
     })),
   );
   const closedCount = counts.WON + counts.LOST;
@@ -251,6 +249,9 @@ analytics.get("/summary", async (c) => {
     ? await complaintsSummary(createdAt, byKind.length)
     : null;
 
+  // Все статьи расходов за месяцы периода — вычитаются из прибыли
+  const expensesSum = await expensesTotal(prisma, createdAt);
+
   return c.json({
     complaints,
     dealsTotal: byKind.length,
@@ -258,15 +259,18 @@ analytics.get("/summary", async (c) => {
     dealsWon: counts.WON,
     dealsLost: counts.LOST,
     conversion: closedCount ? Math.round((counts.WON / closedCount) * 100) : 0,
-    // Вся воронка периода — для разреза «всего / выиграно / проиграно»
+    // Вся воронка периода, включая нецелевые — для разреза по этапам
     dealsAmount: Math.round(dealsAmount * 100) / 100,
-    // Заявки, ещё не ставшие выручкой: уменьшается при переносе карточки
-    inWorkAmount: inWork.amount,
-    inWorkCount: inWork.count,
+    // Сумма заявок: все колонки канбана, кроме «Неквала»
+    leadsAmount: leads.amount,
+    leadsCount: leads.count,
     wonAmount,
-    // Прибыль = выручка минус расчёты с подрядчиками (цехом)
-    profit: Math.round((wonAmount - wonContractorSum) * 100) / 100,
+    // Прибыль = выручка минус все статьи расходов и расчёты с цехом
+    profit:
+      Math.round((wonAmount - wonContractorSum - expensesSum) * 100) / 100,
     wonContractorSum,
+    /** Все статьи расходов за месяцы периода — вычтены из прибыли */
+    expensesSum,
     // Сколько заказов дало выручку периода (приняты в работу)
     wonCount,
     avgCheck: wonCount ? Math.round(wonAmount / wonCount) : 0,

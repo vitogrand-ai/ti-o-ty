@@ -235,6 +235,11 @@ function PipelineBlock({
                   цех
                 </span>
               )}
+              {s.isJunk && (
+                <span className="ml-1.5 rounded bg-sand-200 px-1.5 py-0.5 text-[11px] font-medium text-ink-900/55">
+                  не заявка
+                </span>
+              )}
             </span>
             <input
               aria-label="Цвет этапа"
@@ -301,6 +306,26 @@ function PipelineBlock({
                   }
                 >
                   🛠
+                </button>
+                {/* Нецелевой этап («Неквал»): его сделки не идут в «Сумму
+                    заявок» на дашборде */}
+                <button
+                  type="button"
+                  title="Нецелевой этап: не считать сделки заявками"
+                  aria-label={`Нецелевой этап: ${s.name}`}
+                  className="btn-ghost px-1.5 py-0.5 text-xs"
+                  onClick={() =>
+                    m.updateStage.mutate({
+                      stageId: s.id,
+                      data: {
+                        name: s.name,
+                        color: s.color ?? "",
+                        isJunk: !s.isJunk,
+                      },
+                    })
+                  }
+                >
+                  🚫
                 </button>
                 <button
                   type="button"

@@ -182,15 +182,15 @@ function FinanceTab() {
           hint={`${num(s?.paymentsCount ?? 0)} платежей за период`}
         />
         <StatCard
-          label="Расходы на цех"
-          value={money(s?.contractorSum ?? 0)}
-          hint="суммы подрядчиков по выданным заказам"
+          label="Расходы"
+          value={money((s?.expensesSum ?? 0) + (s?.contractorSum ?? 0))}
+          hint={`статьи ${money(s?.expensesSum ?? 0)} · цех ${money(s?.contractorSum ?? 0)}`}
           accent="amber"
         />
         <StatCard
           label="Прибыль"
           value={money(s?.profit ?? 0)}
-          hint={`выручка ${money(s?.wonAmount ?? 0)} − цех`}
+          hint={`выручка ${money(s?.wonAmount ?? 0)} − все расходы`}
           accent="emerald"
         />
         <StatCard

@@ -1,5 +1,5 @@
 /**
- * Финансы: поступления по методам оплаты, расходы на цех (подрядчики),
+ * Финансы: поступления по методам оплаты, расходы (цех и все статьи),
  * прибыль и дебиторка (заказы с неоплаченным остатком).
  * Доступ — только ADMIN и DIRECTOR (см. ROLE_ACCESS.finance «только админ»
  * на эскизе заказчика).
@@ -8,6 +8,7 @@ import { Hono } from "hono";
 import { requireAuth, requireRole } from "../auth";
 import { prisma } from "../db";
 import { parsePeriodDate } from "../lib/dates";
+import { expensesTotal } from "../lib/expenses";
 
 export const finance = new Hono();
 
@@ -91,6 +92,8 @@ finance.get("/summary", async (c) => {
 
   const wonAmount = wonAgg._sum.amount?.toNumber() ?? 0;
   const contractorSum = wonAgg._sum.contractorSum?.toNumber() ?? 0;
+  // Прибыль считаем по всем статьям расходов, а не только по цеху
+  const expensesSum = await expensesTotal(prisma, p);
 
   return c.json({
     paymentsSum: paymentsAgg._sum.amount?.toNumber() ?? 0,
@@ -105,7 +108,8 @@ finance.get("/summary", async (c) => {
     wonAmount,
     wonCount: wonAgg._count._all,
     contractorSum,
-    profit: Math.round((wonAmount - contractorSum) * 100) / 100,
+    expensesSum,
+    profit: Math.round((wonAmount - contractorSum - expensesSum) * 100) / 100,
     receivableSum:
       Math.round(debtors.reduce((acc, d) => acc + d.remaining, 0) * 100) / 100,
     receivableCount: debtors.length,

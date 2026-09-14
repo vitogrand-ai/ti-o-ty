@@ -34,6 +34,8 @@ export interface Stage {
   revenueStart?: boolean;
   /** На этом этапе изделия в цехе — карточка показывает «Светофор» */
   isWorkshop?: boolean;
+  /** Нецелевой этап («Неквал») — его сделки не считаются заявками */
+  isJunk?: boolean;
 }
 
 export interface Pipeline {
@@ -391,20 +393,21 @@ export interface Summary {
   dealsWon: number;
   dealsLost: number;
   conversion: number;
-  /** Сумма всех заказов, созданных за период (весь разрез воронки) */
+  /** Сумма всех заказов периода, включая нецелевые (разрез по этапам) */
   dealsAmount: number;
   /**
-   * Заявки в работе: сумма заказов, которые ещё НЕ стали выручкой и не
-   * закрыты. Уменьшается в момент приёмки изделия или закрытия сделки,
-   * поэтому не пересекается с «Выручкой» и «Упущенной выручкой».
+   * Сумма заявок: все колонки канбана за период, кроме нецелевых
+   * («Неквал»). Перенос карточки по рабочим этапам её не меняет.
    */
-  inWorkAmount: number;
-  inWorkCount: number;
+  leadsAmount: number;
+  leadsCount: number;
   /** Выручка периода: заказы, принятые в работу (с этапа «Приёмка изделия») */
   wonAmount: number;
+  /** Все статьи расходов за месяцы периода — вычтены из прибыли */
+  expensesSum: number;
   /** Сколько заказов дало эту выручку */
   wonCount: number;
-  /** Выручка минус расчёты с подрядчиками (цехом) */
+  /** Выручка минус все статьи расходов и расчёты с цехом */
   profit: number;
   wonContractorSum: number;
   avgCheck: number;
@@ -456,6 +459,8 @@ export interface FinanceSummary {
   wonAmount: number;
   wonCount: number;
   contractorSum: number;
+  /** Все статьи расходов за месяцы периода */
+  expensesSum: number;
   profit: number;
   receivableSum: number;
   receivableCount: number;

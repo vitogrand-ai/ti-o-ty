@@ -155,6 +155,8 @@ model Stage {
   revenueStart Boolean @default(false)
   /// На этом этапе изделия лежат в цехе — карточка получает «Светофор»
   isWorkshop   Boolean @default(false)
+  /// Нецелевой этап («Неквал»): такие сделки не считаются заявками
+  isJunk       Boolean @default(false)
   deals      Deal[]
   createdAt  DateTime  @default(now())
 
