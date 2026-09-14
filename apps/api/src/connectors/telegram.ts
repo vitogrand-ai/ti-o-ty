@@ -1,17 +1,29 @@
 /**
  * Telegram — бот @ti_o_ty_bot.
  *
- * Приём — опросом getUpdates (long polling): публичный адрес не нужен, что
- * удобно и в разработке, и на сервере без белого IP. Отправка — sendMessage.
+ * Приём двумя способами:
+ *  - вебхук (если задан PUBLIC_API_URL) — Telegram сам стучится к нам. Так
+ *    работает прод: исходящие соединения к api.telegram.org оттуда не идут,
+ *    а входящие от Telegram доходят;
+ *  - опрос getUpdates — для разработки, где публичного адреса нет.
+ * Отправка — sendMessage (нужен исходящий доступ к Bot API).
  *
  * ENV:
  *   TELEGRAM_BOT_TOKEN — токен бота от @BotFather
+ *   PUBLIC_API_URL     — публичный адрес API; включает режим вебхука
  */
 import { ingestIncoming } from "../lib/inbox";
 import { log } from "../lib/log";
 import { sendWazzupTelegram } from "./wazzup";
 
-const API = "https://api.telegram.org/bot";
+/**
+ * Адрес Bot API. С прода до `api.telegram.org` не достучаться (блокировка в
+ * обе стороны), поэтому там подставляют зеркало-прокси — см.
+ * `deploy/tg-proxy-worker.js`.
+ */
+const API = `${(
+  process.env.TELEGRAM_API_BASE ?? "https://api.telegram.org"
+).replace(/\/$/, "")}/bot`;
 
 export const telegramConfigured = () => !!process.env.TELEGRAM_BOT_TOKEN;
 
@@ -151,6 +163,41 @@ interface TgUpdate {
   };
 }
 
+/** Режим приёма: с публичным адресом ждём вебхук, иначе опрашиваем сами. */
+export const telegramWebhookMode = () => !!process.env.PUBLIC_API_URL;
+
+/**
+ * Приём одного обновления из вебхука. Telegram повторяет доставку, пока не
+ * получит 200, поэтому роут отвечает успехом даже на неизвестный тип события.
+ */
+export async function handleTelegramWebhook(body: unknown): Promise<number> {
+  const u = body as TgUpdate | null;
+  if (!u?.message) return 0;
+  await ingestUpdate(u);
+  return 1;
+}
+
+/**
+ * Регистрация адреса вебхука в Telegram. С прода вызов обычно не проходит
+ * (исходящие к Bot API заблокированы) — тогда адрес прописывают снаружи
+ * методом setWebhook, а канал всё равно работает.
+ */
+export async function registerTelegramWebhook(): Promise<void> {
+  const base = process.env.PUBLIC_API_URL;
+  if (!telegramConfigured() || !base) return;
+
+  const secret = process.env.INBOX_WEBHOOK_SECRET ?? "";
+  const url = `${base.replace(/\/$/, "")}/api/inbox/telegram${
+    secret ? `?secret=${encodeURIComponent(secret)}` : ""
+  }`;
+  try {
+    await tgCall("setWebhook", { url, allowed_updates: ["message"] });
+    log("info", { event: "telegramWebhookRegistered" });
+  } catch (err) {
+    log("error", { event: "telegramWebhookFailed", err: String(err) });
+  }
+}
+
 /** Кладёт входящее сообщение в «Диалоги». */
 async function ingestUpdate(u: TgUpdate) {
   const m = u.message;
@@ -177,7 +224,8 @@ async function ingestUpdate(u: TgUpdate) {
  * останавливать приём сообщений.
  */
 export function startTelegramPolling(): void {
-  if (!telegramConfigured()) return;
+  // В режиме вебхука опрос не нужен: Telegram запрещает оба способа сразу
+  if (!telegramConfigured() || telegramWebhookMode()) return;
 
   let offset = 0;
   const stopped = false;

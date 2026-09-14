@@ -10,9 +10,11 @@ import { avitoConfigured, sendAvito, startAvitoPolling } from "./avito";
 import { mailConfigured, sendEmail, startMailPolling } from "./email";
 import { maxConfigured, sendMax, startMaxPolling } from "./max";
 import {
+  registerTelegramWebhook,
   sendTelegram,
   startTelegramPolling,
   telegramConfigured,
+  telegramWebhookMode,
 } from "./telegram";
 import { sendVk, startVkPolling, vkConfigured } from "./vk";
 import { registerWazzupWebhook, sendWazzup, wazzupConfigured } from "./wazzup";
@@ -30,7 +32,7 @@ export const CONNECTORS: Record<ChannelType, ChannelConnector> = {
   TELEGRAM: {
     isConfigured: telegramConfigured,
     send: sendTelegram,
-    intake: "poll",
+    intake: telegramWebhookMode() ? "webhook" : "poll",
   },
   WHATSAPP: {
     isConfigured: wazzupConfigured,
@@ -71,6 +73,7 @@ export function startConnectors(): void {
   startMailPolling();
   startAvitoPolling();
   startMaxPolling();
-  // Wazzup принимает вебхуком — сообщаем ему наш публичный адрес
+  // Каналы на вебхуках — сообщаем им наш публичный адрес
   void registerWazzupWebhook();
+  void registerTelegramWebhook();
 }

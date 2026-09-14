@@ -25,6 +25,7 @@ import { type AuthUser, requireAuth, requireStaff } from "../auth";
 import { CONNECTORS, channelsStatus } from "../connectors";
 import { handleAvitoWebhook } from "../connectors/avito";
 import { handleMaxUpdate } from "../connectors/max";
+import { handleTelegramWebhook } from "../connectors/telegram";
 import { handleWazzupWebhook } from "../connectors/wazzup";
 import { prisma } from "../db";
 import { scoreDialog } from "../lib/dialogQuality";
@@ -154,6 +155,19 @@ inbox.post("/wazzup", async (c) => {
   const taken = await handleWazzupWebhook(body);
   // Wazzup ждёт быстрый 200, иначе повторяет доставку
   return c.json({ ok: true, taken });
+});
+
+/** Входящие Telegram от Bot API (режим вебхука) */
+inbox.post("/telegram", async (c) => {
+  if (!checkWebhookSecret(process.env.INBOX_WEBHOOK_SECRET, secretFrom(c)))
+    return c.json({ error: "forbidden" }, 403);
+  const body = await c.req.json().catch(() => null);
+  // Ошибку гасим намеренно: на любой не-200 Telegram повторяет доставку
+  // по нарастающей и в итоге отключает вебхук.
+  await handleTelegramWebhook(body).catch((err) =>
+    log("error", { event: "telegramWebhookIngestFailed", err: String(err) }),
+  );
+  return c.json({ ok: true });
 });
 
 /** Авито Messenger — приём сообщений (подписка messenger/webhook) */
