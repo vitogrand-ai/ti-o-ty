@@ -915,6 +915,7 @@ export type InteractionInput = z.infer<typeof interactionInput>;
 export const ChannelType = z.enum([
   "TELEGRAM",
   "WHATSAPP",
+  "INSTAGRAM",
   "AVITO",
   "VK",
   "MAX",
@@ -928,6 +929,7 @@ export type ChannelType = z.infer<typeof ChannelType>;
 export const CHANNEL_LABELS: Record<ChannelType, string> = {
   TELEGRAM: "Telegram",
   WHATSAPP: "WhatsApp",
+  INSTAGRAM: "Instagram",
   AVITO: "Авито",
   VK: "ВКонтакте",
   MAX: "MAX",
@@ -941,6 +943,7 @@ export const CHANNEL_LABELS: Record<ChannelType, string> = {
 export const CHANNEL_COLORS: Record<ChannelType, string> = {
   TELEGRAM: "#229ED9",
   WHATSAPP: "#25D366",
+  INSTAGRAM: "#C13584",
   AVITO: "#97CF26",
   VK: "#0077FF",
   MAX: "#6D5AE6",

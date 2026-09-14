@@ -1,16 +1,19 @@
 /**
  * Telegram — бот @ti_o_ty_bot.
  *
- * Приём двумя способами:
- *  - вебхук (если задан PUBLIC_API_URL) — Telegram сам стучится к нам. Так
- *    работает прод: исходящие соединения к api.telegram.org оттуда не идут,
- *    а входящие от Telegram доходят;
- *  - опрос getUpdates — для разработки, где публичного адреса нет.
- * Отправка — sendMessage (нужен исходящий доступ к Bot API).
+ * Приём — опросом getUpdates. Вебхук с прода не годится: входящие соединения
+ * от Telegram до сервера не доходят (проверено по логам nginx 14.09.2026).
+ *
+ * Сеть до Telegram с прода «моргает»: из адресов Bot API отвечает только
+ * 149.154.167.220 (прописан в /etc/hosts, иначе DNS отдаёт нерабочий IPv6),
+ * да и на нём часть попыток открыть соединение теряется — TCP-рукопожатие не
+ * проходит вовсе. Установленное соединение отвечает за ~150 мс. Отсюда
+ * тактика, проверенная в VIVA RENT: короткий таймаут и быстрый повтор.
  *
  * ENV:
  *   TELEGRAM_BOT_TOKEN — токен бота от @BotFather
- *   PUBLIC_API_URL     — публичный адрес API; включает режим вебхука
+ *   TELEGRAM_INTAKE    — «webhook», если приём всё же делается вебхуком
+ *   TELEGRAM_API_BASE  — зеркало Bot API (см. deploy/tg-proxy-worker.js)
  */
 import { ingestIncoming } from "../lib/inbox";
 import { log } from "../lib/log";
@@ -27,26 +30,70 @@ const API = `${(
 
 export const telegramConfigured = () => !!process.env.TELEGRAM_BOT_TOKEN;
 
-/** Вызов метода Bot API. */
+/**
+ * Таймауты попыток обычного вызова. Первая короткая: ждать десять секунд там,
+ * где живой ответ приходит за десятую долю секунды, незачем — дешевле начать
+ * соединение заново.
+ */
+const CALL_TIMEOUTS_MS = [4_000, 5_000, 7_000, 9_000];
+/** Пауза между повторами */
+const RETRY_MS = 400;
+/** Длинный опрос держит соединение сам — ему нужен свой запас времени */
+const POLL_TIMEOUT_SEC = 25;
+const POLL_TIMEOUT_MS = (POLL_TIMEOUT_SEC + 10) * 1000;
+
+/**
+ * Вызов метода Bot API с повторами.
+ *
+ * Повторяем только когда ответа не было вовсе или Telegram сам просит подождать
+ * (429/5xx): при таком сбое сообщение до клиента не дошло и дубля не будет.
+ * Ошибку самого запроса (нет прав, чат закрыт) повтор не исправит.
+ */
 async function tgCall<T = unknown>(
   method: string,
   params: Record<string, unknown>,
+  timeouts: number[] = CALL_TIMEOUTS_MS,
 ): Promise<T> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) throw new Error("Telegram не настроен (TELEGRAM_BOT_TOKEN)");
 
-  const res = await fetch(`${API}${token}/${method}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(params),
-  });
-  const data = (await res.json()) as {
-    ok: boolean;
-    result?: T;
-    description?: string;
-  };
-  if (!data.ok) throw new Error(`Telegram ${method}: ${data.description}`);
-  return data.result as T;
+  let last: Error = new Error(`Telegram ${method}: попытка не выполнена`);
+  for (const [i, timeoutMs] of timeouts.entries()) {
+    const isLast = i === timeouts.length - 1;
+    let res: Response;
+    try {
+      res = await fetch(`${API}${token}/${method}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(params),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (err) {
+      last = new Error(
+        `Telegram ${method}: нет связи за ${Math.round(timeoutMs / 1000)} с (${String(err)})`,
+      );
+      if (isLast) throw last;
+      await new Promise((r) => setTimeout(r, RETRY_MS));
+      continue;
+    }
+
+    const data = (await res.json().catch(() => null)) as {
+      ok: boolean;
+      result?: T;
+      description?: string;
+    } | null;
+    if (data?.ok) return data.result as T;
+
+    const err = new Error(
+      `Telegram ${method}: ${res.status} ${data?.description ?? ""}`.trim(),
+    );
+    // Сам запрос неверен — повторять нечего
+    if (res.status < 500 && res.status !== 429) throw err;
+    last = err;
+    if (isLast) throw last;
+    await new Promise((r) => setTimeout(r, RETRY_MS * (i + 1)));
+  }
+  throw last;
 }
 
 /** Ответ клиенту в чат. */
@@ -163,8 +210,13 @@ interface TgUpdate {
   };
 }
 
-/** Режим приёма: с публичным адресом ждём вебхук, иначе опрашиваем сами. */
-export const telegramWebhookMode = () => !!process.env.PUBLIC_API_URL;
+/**
+ * Режим приёма. По умолчанию опрос: он работает везде, где есть исходящая
+ * связь с Telegram, тогда как вебхук требует, чтобы Telegram сам достучался
+ * до сервера, — с прода это не проходит.
+ */
+export const telegramWebhookMode = () =>
+  process.env.TELEGRAM_INTAKE === "webhook";
 
 /**
  * Приём одного обновления из вебхука. Telegram повторяет доставку, пока не
@@ -184,7 +236,7 @@ export async function handleTelegramWebhook(body: unknown): Promise<number> {
  */
 export async function registerTelegramWebhook(): Promise<void> {
   const base = process.env.PUBLIC_API_URL;
-  if (!telegramConfigured() || !base) return;
+  if (!telegramConfigured() || !telegramWebhookMode() || !base) return;
 
   const secret = process.env.INBOX_WEBHOOK_SECRET ?? "";
   const url = `${base.replace(/\/$/, "")}/api/inbox/telegram${
@@ -231,13 +283,24 @@ export function startTelegramPolling(): void {
   const stopped = false;
 
   const loop = async () => {
+    // Вебхук и опрос взаимно исключают друг друга: пока в Telegram записан
+    // адрес вебхука, getUpdates отвечает 409 и сообщения не приходят.
+    await tgCall("deleteWebhook", {}).catch((err) =>
+      log("error", { event: "telegramDeleteWebhookFailed", err: String(err) }),
+    );
+
     while (!stopped) {
       try {
-        const updates = await tgCall<TgUpdate[]>("getUpdates", {
-          offset,
-          timeout: 25, // длинный опрос: соединение висит до нового сообщения
-          allowed_updates: ["message"],
-        });
+        const updates = await tgCall<TgUpdate[]>(
+          "getUpdates",
+          {
+            offset,
+            // Длинный опрос: соединение висит до нового сообщения
+            timeout: POLL_TIMEOUT_SEC,
+            allowed_updates: ["message"],
+          },
+          [POLL_TIMEOUT_MS],
+        );
         for (const u of updates) {
           offset = u.update_id + 1;
           try {

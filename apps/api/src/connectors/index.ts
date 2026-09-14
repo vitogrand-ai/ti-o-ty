@@ -17,7 +17,12 @@ import {
   telegramWebhookMode,
 } from "./telegram";
 import { sendVk, startVkPolling, vkConfigured } from "./vk";
-import { registerWazzupWebhook, sendWazzup, wazzupConfigured } from "./wazzup";
+import {
+  registerWazzupWebhook,
+  sendWazzup,
+  sendWazzupInstagram,
+  wazzupConfigured,
+} from "./wazzup";
 
 export interface ChannelConnector {
   /** Заданы ли ключи канала */
@@ -37,6 +42,12 @@ export const CONNECTORS: Record<ChannelType, ChannelConnector> = {
   WHATSAPP: {
     isConfigured: wazzupConfigured,
     send: sendWazzup,
+    intake: "webhook",
+  },
+  // Директ и комментарии Instagram приходят тем же вебхуком, что и WhatsApp
+  INSTAGRAM: {
+    isConfigured: wazzupConfigured,
+    send: sendWazzupInstagram,
     intake: "webhook",
   },
   AVITO: { isConfigured: avitoConfigured, send: sendAvito, intake: "poll" },

@@ -47,6 +47,7 @@ enum PaymentMethod {
 enum ChannelType {
   TELEGRAM
   WHATSAPP
+  INSTAGRAM
   AVITO
   VK
   MAX

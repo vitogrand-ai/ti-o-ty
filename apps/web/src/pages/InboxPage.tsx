@@ -44,6 +44,7 @@ import type { Conversation, DialogQuality } from "../lib/types";
 const CHANNEL_ORDER: ChannelType[] = [
   "TELEGRAM",
   "WHATSAPP",
+  "INSTAGRAM",
   "AVITO",
   "VK",
   "MAX",

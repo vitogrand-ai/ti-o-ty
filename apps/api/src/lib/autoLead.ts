@@ -25,6 +25,7 @@ import { log } from "./log";
 const LEAD_CHANNELS = new Set([
   "TELEGRAM",
   "WHATSAPP",
+  "INSTAGRAM",
   "AVITO",
   "VK",
   "MAX",
@@ -35,6 +36,7 @@ const LEAD_CHANNELS = new Set([
 const SOURCE_BY_CHANNEL: Record<string, string> = {
   TELEGRAM: "Telegram",
   WHATSAPP: "WhatsApp",
+  INSTAGRAM: "Instagram",
   AVITO: "Авито",
   VK: "ВКонтакте",
   MAX: "MAX",

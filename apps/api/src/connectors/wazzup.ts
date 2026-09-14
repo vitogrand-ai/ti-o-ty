@@ -1,16 +1,19 @@
 /**
- * WhatsApp через агрегатор Wazzup24.
+ * WhatsApp, Instagram и Telegram через агрегатор Wazzup24.
  *
  * Приём — вебхуком: Wazzup шлёт POST на публичный адрес CRM, поэтому канал
  * заработает только когда API доступен извне (туннель или домен). Адрес
- * регистрируется методом registerWazzupWebhook().
+ * регистрируется методом registerWazzupWebhook(). Один вебхук приносит все
+ * каналы кабинета — разбираем их по chatType.
  * Отправка — POST /v3/message.
  *
  * ENV:
- *   WAZZUP_API_KEY    — ключ API из личного кабинета
- *   WAZZUP_CHANNEL_ID — идентификатор канала WhatsApp (если пусто, берём
- *                       первый активный канал WhatsApp из кабинета)
- *   PUBLIC_API_URL    — публичный адрес API (для регистрации вебхука)
+ *   WAZZUP_API_KEY       — ключ API из личного кабинета
+ *   WAZZUP_CHANNEL_ID    — канал WhatsApp (если пусто, берём первый активный
+ *                          канал этого транспорта из кабинета)
+ *   WAZZUP_IG_CHANNEL_ID — канал Instagram
+ *   WAZZUP_TG_CHANNEL_ID — канал Telegram (транспорт «tgapi»)
+ *   PUBLIC_API_URL       — публичный адрес API (для регистрации вебхука)
  */
 import { ingestIncoming } from "../lib/inbox";
 import { log } from "../lib/log";
@@ -62,12 +65,13 @@ export async function wazzupChannels(): Promise<WazzupChannel[]> {
  * Транспорт Telegram в Wazzup называется «tgapi» (личный аккаунт по номеру).
  */
 async function resolveChannelId(
-  transport: "whatsapp" | "tgapi",
+  transport: "whatsapp" | "tgapi" | "instagram",
 ): Promise<string> {
-  const fromEnv =
-    transport === "whatsapp"
-      ? process.env.WAZZUP_CHANNEL_ID
-      : process.env.WAZZUP_TG_CHANNEL_ID;
+  const fromEnv = {
+    whatsapp: process.env.WAZZUP_CHANNEL_ID,
+    tgapi: process.env.WAZZUP_TG_CHANNEL_ID,
+    instagram: process.env.WAZZUP_IG_CHANNEL_ID,
+  }[transport];
   if (fromEnv) return fromEnv;
   const channels = await wazzupChannels();
   const hit = channels.find((c) => c.transport === transport);
@@ -98,6 +102,18 @@ export async function sendWazzupTelegram(chatId: string, text: string) {
   await wazzupCall("/message", {
     method: "POST",
     body: JSON.stringify({ channelId, chatType: "telegram", chatId, text }),
+  });
+}
+
+/**
+ * Ответ в Instagram — и в директ, и в комментарий под постом: Wazzup держит
+ * их одним чатом, отвечать надо тем же chatId, что пришёл во входящем.
+ */
+export async function sendWazzupInstagram(chatId: string, text: string) {
+  const channelId = await resolveChannelId("instagram");
+  await wazzupCall("/message", {
+    method: "POST",
+    body: JSON.stringify({ channelId, chatType: "instagram", chatId, text }),
   });
 }
 
@@ -138,7 +154,7 @@ interface WazzupMessage {
   chatType: string;
   isEcho?: boolean;
   text?: string;
-  contact?: { name?: string; phone?: string };
+  contact?: { name?: string; phone?: string; username?: string };
   type?: string;
 }
 
@@ -165,6 +181,19 @@ export async function handleWazzupWebhook(body: unknown): Promise<number> {
         externalId: `wz:${m.chatId}`,
         contactName: m.contact?.name ?? (phone ? `+${phone}` : m.chatId),
         contactHandle: phone ? `+${phone}` : undefined,
+        text,
+        externalMessageId: m.messageId,
+      });
+    } else if (chatType === "instagram") {
+      // Директ и комментарии под постами Wazzup отдаёт одним чатом; отвечаем
+      // тем же chatId, поэтому храним его как есть, без префикса.
+      await ingestIncoming({
+        channel: "INSTAGRAM",
+        externalId: m.chatId,
+        contactName: m.contact?.name ?? m.chatId,
+        contactHandle: m.contact?.username
+          ? `@${m.contact.username.replace(/^@/, "")}`
+          : undefined,
         text,
         externalMessageId: m.messageId,
       });
