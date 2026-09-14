@@ -38,8 +38,8 @@ export function LoyaltyPanel({ clientId }: { clientId: string }) {
   const adjust = useAdjustLoyalty();
   const review = useReviewBonus();
   const referral = useLinkReferral();
-  const [code, setCode] = useState("");
-  // «Привёл друг»: админ вписывает номер того, кто привёл клиента
+  // «Привёл друг»: админ вписывает номер того, кто привёл клиента —
+  // и при подключении, и позже в карточке участника
   const [friendPhone, setFriendPhone] = useState("");
   // Приветственные баллы админ выбирает при подключении: пресет или своя сумма
   const [welcome, setWelcome] = useState("");
@@ -69,8 +69,9 @@ export function LoyaltyPanel({ clientId }: { clientId: string }) {
         <p className="text-sm font-medium">Не участвует в программе</p>
         <p className="mt-1 text-xs text-ink-900/45">
           Выберите приветственные бонусы или впишите свою сумму. Если клиента
-          привёл участник — укажите его промокод: другу достанется скидка{" "}
-          {data.settings.referralInviteeDiscountPct}% на первый заказ.
+          привёл друг — укажите его телефон: другу начислим{" "}
+          {num(data.settings.referralInviter)} бонусов, а клиенту достанется
+          скидка {data.settings.referralInviteeDiscountPct}% на первый заказ.
         </p>
 
         <div className="mt-3">
@@ -106,36 +107,52 @@ export function LoyaltyPanel({ clientId }: { clientId: string }) {
           )}
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <input
-            className="input max-w-40"
-            placeholder="Промокод"
-            value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
-          />
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={join.isPending || welcomeBad}
-            onClick={async () => {
-              try {
-                await join.mutateAsync({
-                  clientId,
-                  referralCode: code || undefined,
-                  welcomeBonus:
-                    welcomeNum === null ? undefined : Math.trunc(welcomeNum),
-                });
-                toast("Клиент в программе лояльности");
-              } catch (e) {
-                toast(
-                  e instanceof ApiError ? e.message : "Не удалось подключить",
-                  "error",
-                );
-              }
-            }}
-          >
-            {join.isPending ? "Подключаем…" : "Подключить"}
-          </button>
+        {/* Реферальная программа: вместо промокода админ вписывает телефон
+            того, кто привёл клиента (доработка 8, п. 3). Номер не нашёлся в
+            базе — подключение не проходит целиком, чтобы его поправили */}
+        <div className="mt-3">
+          <span className="label">Кто привёл клиента</span>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <input
+              className="input max-w-52"
+              inputMode="tel"
+              placeholder="+7 (___) ___-__-__"
+              aria-label="Телефон пригласившего"
+              value={friendPhone}
+              onChange={(e) => setFriendPhone(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={join.isPending || welcomeBad}
+              onClick={async () => {
+                try {
+                  await join.mutateAsync({
+                    clientId,
+                    inviterPhone: friendPhone.trim() || undefined,
+                    welcomeBonus:
+                      welcomeNum === null ? undefined : Math.trunc(welcomeNum),
+                  });
+                  setFriendPhone("");
+                  toast(
+                    friendPhone.trim()
+                      ? `Клиент в программе · другу начислено ${num(data.settings.referralInviter)} бонусов`
+                      : "Клиент в программе лояльности",
+                  );
+                } catch (e) {
+                  toast(
+                    e instanceof ApiError ? e.message : "Не удалось подключить",
+                    "error",
+                  );
+                }
+              }}
+            >
+              {join.isPending ? "Подключаем…" : "Подключить"}
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-ink-900/40">
+            Не по рекомендации — оставьте поле пустым
+          </p>
         </div>
       </div>
     );
@@ -205,7 +222,7 @@ export function LoyaltyPanel({ clientId }: { clientId: string }) {
       {(acc.inviteDiscountPct ?? 0) > 0 && !acc.inviteDiscountUsedAt && (
         <div className="rounded-xl border border-brand-200 bg-brand-50/60 px-4 py-3">
           <p className="text-sm">
-            Клиент пришёл по промокоду — скидка{" "}
+            Клиент пришёл по рекомендации — скидка{" "}
             <span className="font-medium">{acc.inviteDiscountPct}%</span> на
             первый заказ
           </p>

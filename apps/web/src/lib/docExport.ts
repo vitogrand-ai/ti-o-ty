@@ -42,6 +42,41 @@ const COPY_PROPS = [
   "list-style-type",
 ] as const;
 
+/**
+ * Сжатие бланка под один лист (доработка 8, п. 2).
+ *
+ * Квитанция-договор с условиями оказания услуг в Word разъезжалась на две
+ * страницы. На экране бланк остаётся прежним — ужимаем только выгрузку:
+ * шрифт чуть мельче, вертикальные отступы вдвое, поля листа уже. Бланк с
+ * `data-doc-compact` (квитанция) проходит через это, акт — нет.
+ */
+const COMPACT = {
+  font: 0.88,
+  /** Межстрочный интервал — тот же множитель, иначе строки «повиснут» */
+  line: 0.88,
+  /** Вертикальные отступы режем сильнее: они и дают лишнюю страницу */
+  gap: 0.5,
+  /** Мельче этого текст в Word уже не читается */
+  minFontPx: 7,
+} as const;
+
+/** Масштабирует значение вида «10.5px»; не px — оставляем как есть. */
+function scalePx(value: string, factor: number, min = 0): string {
+  const px = Number.parseFloat(value);
+  if (!value.endsWith("px") || !Number.isFinite(px)) return value;
+  return `${Math.max(min, Math.round(px * factor * 100) / 100)}px`;
+}
+
+/** Значение свойства с учётом сжатия бланка. */
+function compactValue(prop: string, value: string): string {
+  if (prop === "font-size")
+    return scalePx(value, COMPACT.font, COMPACT.minFontPx);
+  if (prop === "line-height") return scalePx(value, COMPACT.line);
+  if (/^(margin|padding)-(top|bottom)$/.test(prop))
+    return scalePx(value, COMPACT.gap);
+  return value;
+}
+
 /** Значения, которые не имеет смысла писать в документ. */
 function isNoise(prop: string, value: string): boolean {
   if (!value || value === "none" || value === "normal" || value === "auto")
@@ -60,12 +95,17 @@ function fontStack(value: string): string {
 }
 
 /** Переносит вычисленные стили исходного дерева на клон (деревья совпадают). */
-function inlineStyles(source: HTMLElement, clone: HTMLElement) {
+function inlineStyles(
+  source: HTMLElement,
+  clone: HTMLElement,
+  compact: boolean,
+) {
   const cs = getComputedStyle(source);
   const parts: string[] = [];
   for (const prop of COPY_PROPS) {
-    const value = cs.getPropertyValue(prop);
-    if (isNoise(prop, value)) continue;
+    const raw = cs.getPropertyValue(prop);
+    if (isNoise(prop, raw)) continue;
+    const value = compact ? compactValue(prop, raw) : raw;
     parts.push(`${prop}:${prop === "font-family" ? fontStack(value) : value}`);
   }
   // Раскладку помним до того, как класс будет снят: по ней собираем таблицы
@@ -84,7 +124,50 @@ function inlineStyles(source: HTMLElement, clone: HTMLElement) {
   const cloneKids = [...clone.children] as HTMLElement[];
   for (const [i, kid] of srcKids.entries()) {
     const target = cloneKids[i];
-    if (target) inlineStyles(kid, target);
+    if (target) inlineStyles(kid, target, compact);
+  }
+}
+
+/**
+ * Длинный нумерованный список — в две колонки таблицей (`data-doc-cols="2"`).
+ * Условия оказания услуг занимают полстраницы в столбик; в две колонки они
+ * помещаются на тот же лист, что и сам заказ. Таблица — единственная
+ * раскладка, которую Word воспроизводит предсказуемо.
+ */
+function splitColumns(root: HTMLElement) {
+  for (const list of root.querySelectorAll<HTMLElement>(
+    '[data-doc-cols="2"]',
+  )) {
+    const items = [...list.children] as HTMLElement[];
+    list.removeAttribute("data-doc-cols");
+    if (items.length < 4) continue;
+
+    const half = Math.ceil(items.length / 2);
+    const style = list.getAttribute("style") ?? "";
+    const left = list.cloneNode(false) as HTMLElement;
+    const right = list.cloneNode(false) as HTMLElement;
+    // Нумерация продолжается во второй колонке, а не начинается заново
+    right.setAttribute("start", String(half + 1));
+    for (const [i, li] of items.entries())
+      (i < half ? left : right).appendChild(li);
+
+    const table = document.createElement("table");
+    table.setAttribute(
+      "style",
+      "width:100%;table-layout:fixed;border-collapse:collapse;border:none",
+    );
+    const tr = document.createElement("tr");
+    for (const col of [left, right]) {
+      const td = document.createElement("td");
+      td.setAttribute(
+        "style",
+        `border:none;padding:0 8px 0 0;vertical-align:top;width:50%;${style}`,
+      );
+      td.appendChild(col);
+      tr.appendChild(td);
+    }
+    table.appendChild(tr);
+    list.replaceWith(table);
   }
 }
 
@@ -234,10 +317,13 @@ export async function buildDocFile(fileName: string): Promise<File | null> {
   const sheet = document.querySelector<HTMLElement>(".doc-print-area");
   if (!sheet) return null;
 
+  // Бланк сам решает, ужимать ли его под один лист (квитанция — да)
+  const compact = sheet.dataset.docCompact !== undefined;
+
   const clone = sheet.cloneNode(true) as HTMLElement;
   // Тулбар и прочее «не для печати» в документ не идут
   for (const el of clone.querySelectorAll(".no-print")) el.remove();
-  inlineStyles(sheet, clone);
+  inlineStyles(sheet, clone, compact);
   // Поля листа задаёт @page — свои отступы бланка иначе удвоятся
   clone.setAttribute(
     "style",
@@ -245,6 +331,7 @@ export async function buildDocFile(fileName: string): Promise<File | null> {
   );
   await embedImages(sheet, clone);
   layoutToTables(clone);
+  if (compact) splitColumns(clone);
   styleTables(clone);
   // Служебные метки не должны утечь в документ
   for (const el of clone.querySelectorAll<HTMLElement>("[data-w]"))
@@ -256,15 +343,15 @@ export async function buildDocFile(fileName: string): Promise<File | null> {
 <title>${fileName}</title>
 <!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->
 <style>
-  @page { size: A4; margin: 12mm; }
+  @page { size: A4; margin: ${compact ? "10mm" : "12mm"}; }
   body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10pt; color: #2b303a; }
-  p { margin: 0 0 4pt 0; }
+  p { margin: 0 0 ${compact ? "2pt" : "4pt"} 0; }
   /* Word без этого верстает таблицы по содержимому — бланк расползается */
   table { border-collapse: collapse; width: 100%; table-layout: fixed; }
   td, th { word-wrap: break-word; overflow-wrap: break-word; }
   img { max-width: 100%; }
-  ol, ul { margin: 0 0 4pt 0; padding-left: 16px; }
-  li { margin-bottom: 2pt; }
+  ol, ul { margin: 0 0 ${compact ? "2pt" : "4pt"} 0; padding-left: 14px; }
+  li { margin-bottom: ${compact ? "1pt" : "2pt"}; }
 </style>
 </head>
 <body>${clone.innerHTML}</body></html>`;

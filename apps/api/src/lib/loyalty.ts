@@ -20,6 +20,7 @@ import {
   levelFor,
   loyaltySettings,
   makeReferralCode,
+  normalizePhone,
 } from "@crmbase/shared";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "../db";
@@ -370,6 +371,100 @@ export async function revokeForDeal(db: Tx, dealId: string): Promise<void> {
       level: levelFor(lifetime, cfg),
     },
   });
+}
+
+/** Ответ привязки пригласившего: либо начислили, либо понятная причина. */
+export type InviterLinkResult =
+  | {
+      ok: true;
+      inviter: { id: string; name: string };
+      awarded: number;
+      discountPct: number;
+    }
+  | { ok: false; status: 400 | 404 | 409; error: string };
+
+/**
+ * «Привёл друг» по номеру телефона: админ вписывает в карточку клиента
+ * телефон того, кто его привёл. Пригласившему сразу уходят реферальные
+ * бонусы, приглашённому — скидка на первый заказ.
+ *
+ * Одна точка для двух мест: подключения к программе (номер вводят сразу при
+ * первом визите) и отдельной кнопки в карточке уже подключённого клиента.
+ * Начисляем сразу, а не после первого заказа: операцию проводит админ руками,
+ * накрутить её со стороны клиента нельзя.
+ */
+export async function linkInviterByPhone(
+  db: Tx,
+  params: {
+    /** Приглашённый: чья это карточка */
+    clientId: string;
+    clientName: string;
+    /** Нормализованный телефон самого клиента — свой номер вписать нельзя */
+    clientPhoneNorm: string | null;
+    /** Счёт приглашённого (уже создан) */
+    accountId: string;
+    phone: string;
+    cfg: LoyaltySettings;
+    author?: string | null;
+  },
+): Promise<InviterLinkResult> {
+  const phoneNorm = normalizePhone(params.phone);
+  if (!phoneNorm)
+    return { ok: false, status: 400, error: "Проверьте номер телефона" };
+  if (params.clientPhoneNorm && params.clientPhoneNorm === phoneNorm)
+    return { ok: false, status: 409, error: "Это номер самого клиента" };
+
+  const inviter = await db.client.findFirst({
+    where: { phoneNorm },
+    select: { id: true, name: true },
+  });
+  if (!inviter)
+    return {
+      ok: false,
+      status: 404,
+      error: "Клиента с таким номером нет в базе",
+    };
+  if (inviter.id === params.clientId)
+    return { ok: false, status: 409, error: "Это номер самого клиента" };
+
+  const account = await db.loyaltyAccount.findUnique({
+    where: { id: params.accountId },
+    select: { id: true, referredById: true },
+  });
+  if (!account)
+    return { ok: false, status: 409, error: "Клиент не в программе" };
+  if (account.referredById)
+    return { ok: false, status: 409, error: "Пригласивший уже указан" };
+
+  const cfg = params.cfg;
+  // Пригласивший мог сам ещё не быть в программе — заводим ему счёт
+  const inviterAccount = await ensureAccount(inviter.id, db);
+  await db.loyaltyAccount.update({
+    where: { id: account.id },
+    data: {
+      referredById: inviterAccount.id,
+      inviteDiscountPct: Math.round(cfg.referralInviteeDiscountPct),
+      referralRewardedAt: new Date(),
+    },
+  });
+  if (cfg.referralInviter > 0) {
+    await credit(db, {
+      accountId: inviterAccount.id,
+      type: "REFERRAL",
+      amount: cfg.referralInviter,
+      ttlDays: cfg.ttlDays,
+      note: `За приглашённого клиента: ${params.clientName}`,
+      author: params.author ?? null,
+      cfg,
+    });
+  }
+
+  return {
+    ok: true,
+    inviter: { id: inviter.id, name: inviter.name },
+    awarded: cfg.referralInviter,
+    discountPct: Math.round(cfg.referralInviteeDiscountPct),
+  };
 }
 
 /**

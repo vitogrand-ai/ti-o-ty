@@ -20,7 +20,6 @@ import {
   loyaltySettings,
   maxRedeem,
   nextLevelProgress,
-  normalizePhone,
   npsInput,
 } from "@crmbase/shared";
 import { zValidator } from "@hono/zod-validator";
@@ -38,6 +37,7 @@ import {
   ensureAccount,
   expireBatches,
   getLoyaltySettings,
+  linkInviterByPhone,
   redeem,
 } from "../lib/loyalty";
 import { serialize } from "../lib/serialize";
@@ -86,9 +86,24 @@ loyalty.get("/accounts/:clientId", async (c) => {
   );
 });
 
-/** Вступление в программу: счёт, промокод, приветственные баллы. */
+/**
+ * Подключение сорвалось внутри транзакции (например, телефон пригласившего
+ * не нашёлся). Исключение откатывает всё разом — клиент не остаётся
+ * наполовину подключённым.
+ */
+class JoinFailed extends Error {
+  constructor(
+    readonly status: 400 | 404 | 409,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Вступление в программу: счёт, телефон пригласившего, приветственные баллы. */
 loyalty.post("/accounts", zValidator("json", loyaltyJoinInput), async (c) => {
-  const { clientId, referralCode, welcomeBonus } = c.req.valid("json");
+  const { clientId, referralCode, inviterPhone, welcomeBonus } =
+    c.req.valid("json");
   const user = c.get("user") as AuthUser | undefined;
   const cfg = await getLoyaltySettings();
   // Приветственные баллы вписывает админ (пресет или своя сумма);
@@ -97,7 +112,7 @@ loyalty.post("/accounts", zValidator("json", loyaltyJoinInput), async (c) => {
 
   const client = await prisma.client.findUnique({
     where: { id: clientId },
-    select: { id: true, phoneNorm: true },
+    select: { id: true, name: true, phoneNorm: true },
   });
   if (!client) return c.json({ error: "Клиент не найден" }, 404);
 
@@ -106,51 +121,75 @@ loyalty.post("/accounts", zValidator("json", loyaltyJoinInput), async (c) => {
   });
   if (existing) return c.json({ error: "Клиент уже в программе" }, 409);
 
-  const result = await prisma.$transaction(async (tx) => {
-    const account = await ensureAccount(clientId, tx);
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const account = await ensureAccount(clientId, tx);
 
-    // Приветственные баллы — один раз на клиента
-    if (welcome > 0) {
-      await credit(tx, {
-        accountId: account.id,
-        type: "WELCOME",
-        amount: welcome,
-        ttlDays: cfg.welcomeTtlDays,
-        note: "Приветственные баллы",
-        author: user?.name ?? null,
-        cfg,
-      });
-    }
-
-    // Реферальный промокод: приглашённому — скидка на первый заказ,
-    // пригласившему — бонусы после того, как друг заберёт этот заказ.
-    const code = (referralCode ?? "").trim().toUpperCase();
-    if (code) {
-      const inviter = await tx.loyaltyAccount.findUnique({
-        where: { referralCode: code },
-        include: { client: { select: { phoneNorm: true } } },
-      });
-      const selfInvite =
-        inviter &&
-        (inviter.clientId === clientId ||
-          (!!client.phoneNorm &&
-            inviter.client.phoneNorm === client.phoneNorm));
-      if (inviter && !selfInvite) {
-        await tx.loyaltyAccount.update({
-          where: { id: account.id },
-          data: {
-            referredById: inviter.id,
-            // Скидка ждёт первого заказа и списывается в нём автоматически
-            inviteDiscountPct: Math.round(cfg.referralInviteeDiscountPct),
-          },
+      // Приветственные баллы — один раз на клиента
+      if (welcome > 0) {
+        await credit(tx, {
+          accountId: account.id,
+          type: "WELCOME",
+          amount: welcome,
+          ttlDays: cfg.welcomeTtlDays,
+          note: "Приветственные баллы",
+          author: user?.name ?? null,
+          cfg,
         });
       }
-    }
 
-    return tx.loyaltyAccount.findUniqueOrThrow({ where: { id: account.id } });
-  });
+      // Основной способ «привёл друг» — телефон пригласившего: админ
+      // спрашивает номер при первом визите и вписывает его прямо здесь.
+      // Номер не нашёлся — не подключаем вовсе, чтобы админ его поправил:
+      // исключение откатывает всю транзакцию.
+      const phone = (inviterPhone ?? "").trim();
+      if (phone) {
+        const linked = await linkInviterByPhone(tx, {
+          clientId,
+          clientName: client.name,
+          clientPhoneNorm: client.phoneNorm,
+          accountId: account.id,
+          phone,
+          cfg,
+          author: user?.name ?? null,
+        });
+        if (!linked.ok) throw new JoinFailed(linked.status, linked.error);
+      }
 
-  return c.json(serialize(result), 201);
+      // Реферальный промокод: приглашённому — скидка на первый заказ,
+      // пригласившему — бонусы после того, как друг заберёт этот заказ.
+      const code = (referralCode ?? "").trim().toUpperCase();
+      if (code) {
+        const inviter = await tx.loyaltyAccount.findUnique({
+          where: { referralCode: code },
+          include: { client: { select: { phoneNorm: true } } },
+        });
+        const selfInvite =
+          inviter &&
+          (inviter.clientId === clientId ||
+            (!!client.phoneNorm &&
+              inviter.client.phoneNorm === client.phoneNorm));
+        if (inviter && !selfInvite) {
+          await tx.loyaltyAccount.update({
+            where: { id: account.id },
+            data: {
+              referredById: inviter.id,
+              // Скидка ждёт первого заказа и списывается в нём автоматически
+              inviteDiscountPct: Math.round(cfg.referralInviteeDiscountPct),
+            },
+          });
+        }
+      }
+
+      return tx.loyaltyAccount.findUniqueOrThrow({ where: { id: account.id } });
+    });
+
+    return c.json(serialize(result), 201);
+  } catch (err) {
+    if (err instanceof JoinFailed)
+      return c.json({ error: err.message }, err.status);
+    throw err;
+  }
 });
 
 /** Списание бонусов в счёт заказа (двойная запись: Payment + LoyaltyTxn). */
@@ -265,57 +304,30 @@ loyalty.post(
     if (!cfg.enabled)
       return c.json({ error: "Программа лояльности выключена" }, 409);
 
-    const phoneNorm = normalizePhone(phone);
-    if (!phoneNorm) return c.json({ error: "Проверьте номер телефона" }, 400);
-
     const client = await prisma.client.findUnique({
       where: { id: clientId },
       select: { id: true, name: true, phoneNorm: true },
     });
     if (!client) return c.json({ error: "Клиент не найден" }, 404);
-    if (client.phoneNorm === phoneNorm)
-      return c.json({ error: "Это номер самого клиента" }, 409);
-
-    const inviter = await prisma.client.findFirst({
-      where: { phoneNorm },
-      select: { id: true, name: true },
-    });
-    if (!inviter)
-      return c.json({ error: "Клиента с таким номером нет в базе" }, 404);
-    if (inviter.id === clientId)
-      return c.json({ error: "Это номер самого клиента" }, 409);
 
     const account = await prisma.loyaltyAccount.findUnique({
       where: { clientId },
-      select: { id: true, referredById: true },
+      select: { id: true },
     });
     if (!account) return c.json({ error: "Клиент не в программе" }, 409);
-    if (account.referredById)
-      return c.json({ error: "Пригласивший уже указан" }, 409);
 
-    await prisma.$transaction(async (tx) => {
-      // Пригласивший мог сам ещё не быть в программе — заводим ему счёт
-      const inviterAccount = await ensureAccount(inviter.id, tx);
-      await tx.loyaltyAccount.update({
-        where: { id: account.id },
-        data: {
-          referredById: inviterAccount.id,
-          inviteDiscountPct: Math.round(cfg.referralInviteeDiscountPct),
-          referralRewardedAt: new Date(),
-        },
-      });
-      if (cfg.referralInviter > 0) {
-        await credit(tx, {
-          accountId: inviterAccount.id,
-          type: "REFERRAL",
-          amount: cfg.referralInviter,
-          ttlDays: cfg.ttlDays,
-          note: `За приглашённого клиента: ${client.name}`,
-          author: user?.name ?? null,
-          cfg,
-        });
-      }
-    });
+    const linked = await prisma.$transaction((tx) =>
+      linkInviterByPhone(tx, {
+        clientId,
+        clientName: client.name,
+        clientPhoneNorm: client.phoneNorm,
+        accountId: account.id,
+        phone,
+        cfg,
+        author: user?.name ?? null,
+      }),
+    );
+    if (!linked.ok) return c.json({ error: linked.error }, linked.status);
 
     const fresh = await prisma.loyaltyAccount.findUniqueOrThrow({
       where: { id: account.id },
@@ -324,9 +336,9 @@ loyalty.post(
     return c.json(
       serialize({
         account: fresh,
-        inviter: { id: inviter.id, name: inviter.name },
-        awarded: cfg.referralInviter,
-        discountPct: Math.round(cfg.referralInviteeDiscountPct),
+        inviter: linked.inviter,
+        awarded: linked.awarded,
+        discountPct: linked.discountPct,
       }),
     );
   },

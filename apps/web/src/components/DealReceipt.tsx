@@ -134,8 +134,12 @@ export function DealReceipt({
         </div>
       </div>
 
-      {/* Лист A4 */}
-      <div className="doc-print-area receipt mx-auto my-6 w-[210mm] max-w-[95%] bg-white px-[12mm] py-[10mm] shadow-float">
+      {/* Лист A4. data-doc-compact: выгрузка в Word ужимается под один лист
+          (доработка 8, п. 2) — на экране и в печати бланк прежний */}
+      <div
+        data-doc-compact=""
+        className="doc-print-area receipt mx-auto my-6 w-[210mm] max-w-[95%] bg-white px-[12mm] py-[10mm] shadow-float"
+      >
         {/* ── Шапка ── */}
         <header className="rc-head">
           <div className="rc-brand">
@@ -314,7 +318,9 @@ export function DealReceipt({
         {/* ── Условия ── */}
         <section className="rc-conditions">
           <h2 className="rc-h2">Условия оказания услуг</h2>
-          <ol>
+          {/* В Word условия уезжают в две колонки — иначе бланк не влезает
+              на один лист; на экране список остаётся в одну колонку */}
+          <ol data-doc-cols="2">
             <li>
               Химчистка, покраска и ремонт осуществляются Исполнителем по
               заданию Заказчика.

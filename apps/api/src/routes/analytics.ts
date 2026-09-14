@@ -12,6 +12,7 @@ import { Hono } from "hono";
 import { requireAuth, requireManager } from "../auth";
 import { prisma } from "../db";
 import { BUSINESS_UTC_OFFSET, parsePeriodDate } from "../lib/dates";
+import { pendingLeads } from "../lib/dealMetrics";
 import { isFeatureOn } from "../lib/features";
 import {
   TARGET_FIRST_RESPONSE_MIN,
@@ -127,10 +128,15 @@ analytics.get("/summary", async (c) => {
     loyaltyAgg,
     responseMsgs,
   ] = await Promise.all([
-    // Сделки за период (по созданию): тип этапа + сумма для «Суммы заказов»
+    // Сделки за период (по созданию): тип этапа, момент приёмки и сумма —
+    // из них считаются и разрез воронки, и «заявки в работе»
     prisma.deal.findMany({
       where: { ...(hasPeriod ? { createdAt } : {}) },
-      select: { amount: true, stage: { select: { kind: true } } },
+      select: {
+        amount: true,
+        acceptedAt: true,
+        stage: { select: { kind: true } },
+      },
     }),
     // Выручка периода: заказы, принятые в работу (см. revenueWhere)
     prisma.deal.aggregate({
@@ -218,6 +224,21 @@ analytics.get("/summary", async (c) => {
     counts[d.stage.kind] = (counts[d.stage.kind] ?? 0) + 1;
     dealsAmount += d.amount.toNumber();
   }
+
+  /**
+   * Заявки в работе — деньги, которые ещё НЕ стали выручкой (доработка 6,
+   * п. 3). Заказ уходит отсюда в момент приёмки изделия: до правки он
+   * оставался в «сумме заявок» и одновременно попадал в «выручку», то есть
+   * одни и те же деньги показывались на дашборде дважды и не уменьшались
+   * при переносе карточки по воронке. Правило — в lib/dealMetrics.ts.
+   */
+  const inWork = pendingLeads(
+    byKind.map((d) => ({
+      amount: d.amount.toNumber(),
+      stageKind: d.stage.kind,
+      acceptedAt: d.acceptedAt,
+    })),
+  );
   const closedCount = counts.WON + counts.LOST;
   const wonCount = wonAgg._count._all;
   const wonAmount = wonAgg._sum.amount?.toNumber() ?? 0;
@@ -237,7 +258,11 @@ analytics.get("/summary", async (c) => {
     dealsWon: counts.WON,
     dealsLost: counts.LOST,
     conversion: closedCount ? Math.round((counts.WON / closedCount) * 100) : 0,
+    // Вся воронка периода — для разреза «всего / выиграно / проиграно»
     dealsAmount: Math.round(dealsAmount * 100) / 100,
+    // Заявки, ещё не ставшие выручкой: уменьшается при переносе карточки
+    inWorkAmount: inWork.amount,
+    inWorkCount: inWork.count,
     wonAmount,
     // Прибыль = выручка минус расчёты с подрядчиками (цехом)
     profit: Math.round((wonAmount - wonContractorSum) * 100) / 100,

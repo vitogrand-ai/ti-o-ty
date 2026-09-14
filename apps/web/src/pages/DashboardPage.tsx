@@ -172,10 +172,14 @@ function DashboardContent() {
 
       {/* Вторая строка: объём, потери и база */}
       <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {/* Заявки в работе (доработка 6, п. 3). Показываем то, что ещё не
+            стало выручкой: как только карточку переносят в «Приёмку», её
+            сумма уходит отсюда в «Выручку». Раньше здесь была вся воронка,
+            и одни и те же деньги считались на экране дважды. */}
         <StatCard
           label="Сумма заявок"
-          value={money(s?.dealsAmount ?? 0)}
-          hint={`вся воронка за период · ${num(s?.dealsTotal ?? 0)} заказов`}
+          value={money(s?.inWorkAmount ?? 0)}
+          hint={`в работе, ещё не в выручке · ${num(s?.inWorkCount ?? 0)} заказов`}
         />
         <StatCard
           label="Упущенная выручка"
@@ -261,8 +265,10 @@ function DashboardContent() {
             <p className="mt-1 font-display text-2xl font-semibold text-emerald-600">
               {num(s?.dealsWon ?? 0)}
             </p>
+            {/* Сумма — это выручка с приёмки, а не сумма выигранных сделок:
+                подписываем явно, иначе читается как противоречие счётчику */}
             <p className="text-xs text-ink-900/40">
-              {money(s?.wonAmount ?? 0)}
+              выручка {money(s?.wonAmount ?? 0)}
             </p>
           </div>
           <div className="rounded-xl border border-sand-200 px-4 py-3">
@@ -279,7 +285,11 @@ function DashboardContent() {
             <p className="mt-1 font-display text-2xl font-semibold">
               {num(s?.dealsOpen ?? 0)}
             </p>
-            <p className="text-xs text-ink-900/40">новые + в работе</p>
+            {/* Сумма — только по тем, кто ещё не дошёл до приёмки: остальные
+                открытые заказы уже посчитаны в выручке выше */}
+            <p className="text-xs text-ink-900/40">
+              не в выручке: {money(s?.inWorkAmount ?? 0)}
+            </p>
           </div>
         </div>
       </div>

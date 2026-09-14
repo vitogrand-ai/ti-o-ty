@@ -8,6 +8,7 @@ import clsx from "clsx";
 import { useMemo, useState } from "react";
 import { DealDetails } from "../components/DealDetails";
 import { Modal } from "../components/Modal";
+import { WorkshopDots } from "../components/WorkshopDot";
 import { EmptyState, Loading, PageHeader } from "../components/ui";
 import { dateShort, money, num, paymentStatus } from "../lib/format";
 import { useDeals, useMoveDealStage, usePipelines } from "../lib/queries";
@@ -235,6 +236,14 @@ export function FunnelPage() {
                           </option>
                         ))}
                       </select>
+                      {/* Светофор цеха прямо в карточке (доработка 8, п. 4):
+                          сколько изделий в заказе — столько кружков, цвета
+                          те же, что в разделе «Цех» */}
+                      {stage.isWorkshop && (
+                        <div className="mt-1.5">
+                          <WorkshopDots deal={deal} />
+                        </div>
+                      )}
                     </article>
                   ))}
                 </div>

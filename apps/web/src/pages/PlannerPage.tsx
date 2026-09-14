@@ -12,6 +12,7 @@ import clsx from "clsx";
 import { useMemo, useState } from "react";
 import { DealDetails } from "../components/DealDetails";
 import { Modal } from "../components/Modal";
+import { WorkshopDots } from "../components/WorkshopDot";
 import { EmptyState, Loading, PageHeader } from "../components/ui";
 import { money, num } from "../lib/format";
 import { useDeals, usePipelines } from "../lib/queries";
@@ -329,8 +330,13 @@ export function PlannerPage() {
                         }}
                         onClick={() => setOpenDeal(d.id)}
                       >
-                        <span className="font-medium">№{d.number}</span>{" "}
-                        {d.client?.name ?? d.title}
+                        <span className="block truncate">
+                          <span className="font-medium">№{d.number}</span>{" "}
+                          {d.client?.name ?? d.title}
+                        </span>
+                        {/* Светофор цеха: по кружку на изделие заказа —
+                            тот же индикатор, что в воронке (доработка 8, п. 5) */}
+                        <WorkshopDots deal={d} size="xs" />
                       </button>
                     );
                   })}

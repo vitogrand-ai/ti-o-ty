@@ -12,33 +12,17 @@ import {
   useUploadDealAttachment,
 } from "../lib/queries";
 import { toast } from "../lib/toast";
-import type { Attachment, DealItem } from "../lib/types";
-import { StatusDot } from "./WorkshopDot";
+import type { Attachment } from "../lib/types";
+import { dealItemLabel, dealItemLabels } from "../lib/workshopDots";
 
 /** Тип фото изделия: «до» приёмки или «после» работы */
 export type PhotoKind = "BEFORE" | "AFTER";
 
-/** Подпись изделия позиции заказа: «кроссовки, Nike, чёрный» */
-export function dealItemLabel(i: {
-  itemName?: string | null;
-  itemBrand?: string | null;
-  itemColor?: string | null;
-}): string {
-  return [i.itemName, i.itemBrand, i.itemColor]
-    .map((s) => s?.trim() ?? "")
-    .filter(Boolean)
-    .join(", ");
-}
-
-/** Уникальные подписи изделий заказа — варианты привязки фото */
-export function dealItemLabels(items: DealItem[] | undefined): string[] {
-  const out: string[] = [];
-  for (const i of items ?? []) {
-    const label = dealItemLabel(i);
-    if (label && !out.includes(label)) out.push(label);
-  }
-  return out;
-}
+/**
+ * Подписи изделий заказа живут в lib/workshopDots — их же использует
+ * светофор в воронке; здесь реэкспорт, чтобы не править все места вызова.
+ */
+export { dealItemLabel, dealItemLabels };
 
 function fileIcon(mime: string): string {
   if (mime.startsWith("image/")) return "🖼";
@@ -244,20 +228,12 @@ export function DealFiles({
   attachments,
   title = "Файлы",
   itemLabels = [],
-  statuses,
-  onStatusChange,
 }: {
   dealId: string;
   attachments: Attachment[];
   title?: string;
   /** Изделия заказа — для привязки фото; пусто — привязка скрыта */
   itemLabels?: string[];
-  /**
-   * Цвет «Светофора» по изделию (доработка 6, п. 13): кружок рядом с полкой
-   * фото. Не передан — кружки не показываем (например, в форме нового заказа).
-   */
-  statuses?: Record<string, string>;
-  onStatusChange?: (label: string, code: string) => void;
 }) {
   const upload = useUploadDealAttachment();
   const update = useUpdateDealAttachment();
@@ -386,20 +362,9 @@ export function DealFiles({
                 className="rounded-xl border border-sand-200 bg-sand-50/40 px-3 py-2"
               >
                 <div className="mb-1.5 flex items-center justify-between gap-2">
+                  {/* Цвет светофора здесь не показываем: он живёт в панели
+                      «Светофор» и в карточке воронки (доработка 8, п. 4) */}
                   <span className="flex min-w-0 items-center gap-2">
-                    {/* Кружок светофора этой вещи — цвет меняется прямо тут */}
-                    {statuses && item && (
-                      <StatusDot
-                        size="sm"
-                        label={item}
-                        status={statuses[item] ?? "GRAY"}
-                        onChange={
-                          onStatusChange
-                            ? (code) => onStatusChange(item, code)
-                            : undefined
-                        }
-                      />
-                    )}
                     <span className="min-w-0 truncate text-xs text-ink-900/55">
                       {item || "Без привязки к изделию"}
                     </span>

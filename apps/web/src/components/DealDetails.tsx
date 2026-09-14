@@ -27,9 +27,7 @@ import {
   usePipelines,
   useRedeemLoyalty,
   useSaveTask,
-  useSaveWorkshop,
   useUpdateTask,
-  useWorkshopDeal,
 } from "../lib/queries";
 import { toast } from "../lib/toast";
 import { ApiError } from "../lib/api";
@@ -61,9 +59,6 @@ export function DealDetails({
   const addTask = useSaveTask();
   const updateTask = useUpdateTask();
   const removeDeal = useDeleteDeal();
-  // «Светофор» изделий: кружки нужны и в секции фото, и отдельным блоком
-  const workshop = useWorkshopDeal(dealId);
-  const saveWorkshop = useSaveWorkshop();
 
   const [editOpen, setEditOpen] = useState(false);
   const [receiptOpen, setReceiptOpen] = useState(false);
@@ -502,27 +497,11 @@ export function DealDetails({
       {/* Светофор цеха — появляется, когда заказ дошёл до цеха */}
       {deal.stage?.isWorkshop && <WorkshopPanel dealId={deal.id} />}
 
-      {/* Файлы: фото изделия «до/после» и документы. У каждой полки фото —
-          кружок светофора этого изделия (доработка 6, п. 13) */}
+      {/* Файлы: фото изделия «до/после» и документы */}
       <DealFiles
         dealId={deal.id}
         attachments={deal.attachments ?? []}
         itemLabels={dealItemLabels(deal.items)}
-        statuses={Object.fromEntries(
-          (workshop.data?.workshop ?? []).map((w) => [w.label, w.status]),
-        )}
-        onStatusChange={(label, status) => {
-          const items = workshop.data?.workshop ?? [];
-          // Фото могло висеть на изделии, которого в светофоре ещё нет
-          // (состав заказа поправили позже) — тогда добавляем строку
-          const known = items.some((w) => w.label === label);
-          saveWorkshop.mutate({
-            dealId: deal.id,
-            items: known
-              ? items.map((w) => (w.label === label ? { ...w, status } : w))
-              : [...items, { label, status, note: "" }],
-          });
-        }}
       />
 
       {/* Публичная страница заказа — ссылка клиенту */}

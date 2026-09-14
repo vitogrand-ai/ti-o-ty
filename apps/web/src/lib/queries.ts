@@ -1035,6 +1035,8 @@ export function useJoinLoyalty() {
     mutationFn: (v: {
       clientId: string;
       referralCode?: string;
+      /** Телефон того, кто привёл клиента (реферальная программа) */
+      inviterPhone?: string;
       /** Приветственные баллы: пресет или своя сумма */
       welcomeBonus?: number;
     }) => api.post<LoyaltyAccount>("/loyalty/accounts", v),

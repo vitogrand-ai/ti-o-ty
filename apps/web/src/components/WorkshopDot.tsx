@@ -1,12 +1,14 @@
 /**
  * Кружок «Светофора» цеха (доработка 6, пп. 13-14).
  *
- * Вынесен отдельным модулем от панели светофора: точку рисует и список фото
- * (DealFiles), и сама панель — общий файл замкнул бы импорты в кольцо.
+ * Вынесен отдельным модулем от панели светофора: кружки рисует и воронка с
+ * планировщиком, и сама панель — общий файл замкнул бы импорты в кольцо.
  */
 import { WORKSHOP_STATUSES, workshopStatus } from "@crmbase/shared";
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
+import type { Deal } from "../lib/types";
+import { dealWorkshopDots } from "../lib/workshopDots";
 
 /** Кружок статуса: клик открывает палитру из пяти цветов светофора. */
 export function StatusDot({
@@ -86,6 +88,38 @@ export function StatusDot({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Полоска кружков заказа для воронки и планировщика (доработка 8, пп. 4-5):
+ * сколько в заказе изделий — столько кружков, цвета те же, что в «Цехе».
+ * Только показ: цвет ставит мастер в цехе или карточка заказа.
+ */
+export function WorkshopDots({
+  deal,
+  size = "sm",
+}: {
+  deal: Deal;
+  size?: "xs" | "sm";
+}) {
+  const dots = dealWorkshopDots(deal);
+  if (dots.length === 0) return null;
+
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      {dots.map((d) => (
+        <span
+          key={d.label}
+          title={d.title}
+          className={clsx(
+            "block rounded-full border border-ink-900/20 shadow-sm",
+            size === "xs" ? "h-2 w-2" : "h-2.5 w-2.5",
+          )}
+          style={{ backgroundColor: d.hex }}
+        />
+      ))}
+    </span>
   );
 }
 
