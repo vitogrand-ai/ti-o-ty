@@ -49,3 +49,12 @@ describe("fileResponse", () => {
     expect(h.dispo).toStartWith("attachment");
   });
 });
+
+describe("fileResponse: кэш", () => {
+  test("вложение кэширует только браузер, надолго", () => {
+    const r = fileResponse(body, { mime: "image/jpeg", name: "a.jpg" });
+    expect(r.headers.get("Cache-Control")).toBe(
+      "private, max-age=31536000, immutable",
+    );
+  });
+});

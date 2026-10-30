@@ -25,6 +25,7 @@ import type {
   UserUpdateInput,
 } from "@crmbase/shared";
 import { api } from "./api";
+import { compressImage } from "./imageCompress";
 import type {
   AuditRow,
   Category,
@@ -253,7 +254,7 @@ export const useItemSuggest = (field: "item" | "brand" | "color", q: string) =>
 export function useUploadDealAttachment() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: {
+    mutationFn: async (v: {
       dealId: string;
       file: File;
       /** BEFORE / AFTER — фото изделия «до» или «после» */
@@ -262,7 +263,7 @@ export function useUploadDealAttachment() {
       itemLabel?: string;
     }) => {
       const fd = new FormData();
-      fd.append("file", v.file);
+      fd.append("file", await compressImage(v.file));
       if (v.kind) fd.append("kind", v.kind);
       if (v.itemLabel) fd.append("itemLabel", v.itemLabel);
       return api.upload(`/deals/${v.dealId}/attachments`, fd);

@@ -35,6 +35,10 @@ export function fileResponse(
       "Content-Type": mime,
       "X-Content-Type-Options": "nosniff",
       "Content-Disposition": `${dispo}; filename*=UTF-8''${encodeURIComponent(name)}`,
+      // Вложение по id не меняется (новый файл — новый id), поэтому браузер
+      // держит его в своём кэше и не качает заново после перезагрузки.
+      // private — только кэш браузера, не общие прокси.
+      "Cache-Control": "private, max-age=31536000, immutable",
     },
   });
 }
