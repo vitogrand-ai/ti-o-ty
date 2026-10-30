@@ -118,4 +118,5 @@ export const requireWorkshop = requireRole(
   "MASTER_CLEAN",
   "MASTER_PAINT",
   "MASTER_REPAIR",
+  "TECHNOLOGIST",
 );

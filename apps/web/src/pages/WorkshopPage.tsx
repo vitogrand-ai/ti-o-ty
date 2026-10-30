@@ -10,7 +10,7 @@
  * раздел — поэтому все данные страница берёт из /api/workshop, а не из
  * сделок: денег, клиентской базы и переписки здесь нет намеренно.
  */
-import { workshopStatus } from "@crmbase/shared";
+import { isMaster as isMasterRole, workshopStatus } from "@crmbase/shared";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useState } from "react";
@@ -29,7 +29,7 @@ export function WorkshopPage() {
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { open?: string };
   // Мастеру показываем только цех; офису бывает нужен весь список в работе
-  const isMaster = !!user?.role?.startsWith("MASTER_");
+  const isMaster = isMasterRole(user?.role);
   const [all, setAll] = useState(false);
   const deals = useWorkshopDeals(isMaster ? false : all);
   const hasBarcodes = useFeature("barcodes");

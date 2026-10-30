@@ -30,6 +30,7 @@ const ROLE_ORDER: Record<string, number> = {
   MASTER_CLEAN: 4,
   MASTER_PAINT: 5,
   MASTER_REPAIR: 6,
+  TECHNOLOGIST: 7,
 };
 
 users.get("/", async (c) => {

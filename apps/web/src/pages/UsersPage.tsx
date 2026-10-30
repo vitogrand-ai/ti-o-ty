@@ -140,6 +140,9 @@ export function UsersPage() {
   );
 }
 
+/** Служебное значение пункта «+ Новая должность…» в списке */
+const NEW_POSITION = "__new__";
+
 function UserForm({
   user,
   onDone,
@@ -158,6 +161,20 @@ function UserForm({
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [apiError, setApiError] = useState<string | undefined>();
+  const [customPosition, setCustomPosition] = useState(false);
+
+  // Справочник должностей: названия ролей плюс всё, что уже заведено у
+  // сотрудников. Отдельной таблицы нет — новая должность попадает в список,
+  // как только её сохранят хотя бы у одного сотрудника.
+  const users = useUsers();
+  const positions = [
+    ...new Set(
+      [
+        ...Object.values(ROLE_LABELS).filter((l) => l !== "Сотрудник"),
+        ...(users.data ?? []).map((u) => u.position?.trim() ?? ""),
+      ].filter(Boolean),
+    ),
+  ].sort((a, b) => a.localeCompare(b, "ru"));
 
   const set = (k: keyof typeof values, v: string | boolean) =>
     setValues((prev) => ({ ...prev, [k]: v }));
@@ -200,12 +217,48 @@ function UserForm({
           <label className="label" htmlFor="uf-position">
             Должность
           </label>
-          <input
-            id="uf-position"
-            className="input"
-            value={values.position}
-            onChange={(e) => set("position", e.target.value)}
-          />
+          {customPosition ? (
+            <div className="flex gap-2">
+              <input
+                id="uf-position"
+                className="input"
+                placeholder="Новая должность"
+                autoFocus
+                value={values.position}
+                onChange={(e) => set("position", e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn-ghost shrink-0 px-2 text-xs"
+                onClick={() => {
+                  setCustomPosition(false);
+                  set("position", user?.position ?? "");
+                }}
+              >
+                Из списка
+              </button>
+            </div>
+          ) : (
+            <select
+              id="uf-position"
+              className="input"
+              value={values.position}
+              onChange={(e) => {
+                if (e.target.value === NEW_POSITION) {
+                  setCustomPosition(true);
+                  set("position", "");
+                } else set("position", e.target.value);
+              }}
+            >
+              <option value="">Не указана</option>
+              {positions.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+              <option value={NEW_POSITION}>+ Новая должность…</option>
+            </select>
+          )}
         </div>
       </div>
 

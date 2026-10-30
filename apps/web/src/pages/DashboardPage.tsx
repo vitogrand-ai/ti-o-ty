@@ -7,6 +7,7 @@
  * Блок «Жалобы» появляется, только когда включён одноимённый модуль
  * доработки 7: без него метрики нет, а не «ноль жалоб».
  */
+import { isMaster } from "@crmbase/shared";
 import { Navigate } from "@tanstack/react-router";
 import clsx from "clsx";
 import {
@@ -47,8 +48,8 @@ export function DashboardPage() {
   const { user } = useAuth();
   // Аналитика доступна с роли MANAGER — сотрудника ведём сразу в задачи
   if (user?.role === "EMPLOYEE") return <Navigate to="/tasks" replace />;
-  // Мастерам цеха открыт только «Цех» — туда и отправляем со старта
-  if (user?.role?.startsWith("MASTER_"))
+  // Мастерам цеха и технологу открыт только «Цех» — туда и отправляем со старта
+  if (isMaster(user?.role))
     return <Navigate to="/workshop" search={{ open: undefined }} replace />;
   // Курьеру (доработка 7) открыт только маршрут на день
   if (user?.role === "COURIER")

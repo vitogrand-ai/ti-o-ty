@@ -17,6 +17,8 @@ export const Role = z.enum([
   "MASTER_CLEAN",
   "MASTER_PAINT",
   "MASTER_REPAIR",
+  // Технолог: права как у мастера — только «Цех» со «Светофором»
+  "TECHNOLOGIST",
   // Курьер (доработка 7): видит только свой маршрут доставки на сегодня
   "COURIER",
 ]);
@@ -30,6 +32,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   MASTER_CLEAN: "Мастер по химчистке",
   MASTER_PAINT: "Мастер по покраске",
   MASTER_REPAIR: "Мастер по ремонту",
+  TECHNOLOGIST: "Технолог",
   COURIER: "Курьер",
 };
 
@@ -38,6 +41,7 @@ export const MASTER_ROLES: Role[] = [
   "MASTER_CLEAN",
   "MASTER_PAINT",
   "MASTER_REPAIR",
+  "TECHNOLOGIST",
 ];
 
 /** Мастер ли это — короткая проверка для меню и guard'ов. */
@@ -62,6 +66,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   MASTER_CLEAN: "Только «Цех» и «Светофор» по заказам в работе",
   MASTER_PAINT: "Только «Цех» и «Светофор» по заказам в работе",
   MASTER_REPAIR: "Только «Цех» и «Светофор» по заказам в работе",
+  TECHNOLOGIST: "Только «Цех» и «Светофор» по заказам в работе",
   COURIER:
     "Только «Доставка»: свой маршрут на день, без денег и клиентской базы",
 };
@@ -83,6 +88,7 @@ export const ROLE_ACCESS: Record<string, Role[]> = {
     "MASTER_CLEAN",
     "MASTER_PAINT",
     "MASTER_REPAIR",
+    "TECHNOLOGIST",
   ],
   funnel: ["ADMIN", "DIRECTOR", "MANAGER", "EMPLOYEE"],
   planner: ["ADMIN", "DIRECTOR", "MANAGER", "EMPLOYEE"],
