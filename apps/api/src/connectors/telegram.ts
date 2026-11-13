@@ -10,13 +10,29 @@
  * проходит вовсе. Установленное соединение отвечает за ~150 мс. Отсюда
  * тактика, проверенная в VIVA RENT: короткий таймаут и быстрый повтор.
  *
+ * Telegram для бизнеса (порт из VIVA RENT): владелец подключает бота к
+ * рабочему аккаунту в Настройках Telegram → Telegram для бизнеса → Чат-боты.
+ * Тогда личные переписки аккаунта приходят боту как `business_message`, а
+ * ответ с `business_connection_id` уходит клиенту от имени рабочего аккаунта.
+ * Нужны Telegram Premium на аккаунте и «Business Mode» у бота в @BotFather.
+ *
  * ENV:
  *   TELEGRAM_BOT_TOKEN — токен бота от @BotFather
  *   TELEGRAM_INTAKE    — «webhook», если приём всё же делается вебхуком
  *   TELEGRAM_API_BASE  — зеркало Bot API (см. deploy/tg-proxy-worker.js)
+ *   TELEGRAM_PROXY     — HTTP-прокси до Telegram. С домашнего сервера
+ *                        viva-home Telegram недоступен; прокси — туннель
+ *                        viva-tg-tunnel на финский сервер, общий с VIVA RENT
+ *                        (http://127.0.0.1:8888). TLS до Telegram сквозной.
  */
+import { prisma } from "../db";
 import { ingestIncoming } from "../lib/inbox";
 import { log } from "../lib/log";
+import { isTelegramGroup, telegramGroupIdReply } from "../lib/telegramGroup";
+import {
+  businessDirection,
+  isBusinessPeerInvalid,
+} from "../lib/telegramBusiness";
 import { sendWazzupTelegram } from "./wazzup";
 
 /**
@@ -29,6 +45,12 @@ const API = `${(
 ).replace(/\/$/, "")}/bot`;
 
 export const telegramConfigured = () => !!process.env.TELEGRAM_BOT_TOKEN;
+
+/** Все запросы к Bot API — через этот fetch: он подставляет прокси, если задан. */
+function tgFetch(url: string, init: RequestInit): Promise<Response> {
+  const proxy = process.env.TELEGRAM_PROXY;
+  return fetch(url, { ...init, ...(proxy ? { proxy } : {}) });
+}
 
 /**
  * Таймауты попыток обычного вызова. Первая короткая: ждать десять секунд там,
@@ -62,7 +84,7 @@ async function tgCall<T = unknown>(
     const isLast = i === timeouts.length - 1;
     let res: Response;
     try {
-      res = await fetch(`${API}${token}/${method}`, {
+      res = await tgFetch(`${API}${token}/${method}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(params),
@@ -104,7 +126,39 @@ export async function sendTelegram(chatId: string, text: string) {
     await sendWazzupTelegram(chatId.slice(3), text);
     return;
   }
-  await tgCall("sendMessage", { chat_id: chatId, text });
+
+  // Переписка рабочего аккаунта (Telegram для бизнеса) — отвечаем от его имени
+  const convo = await prisma.conversation.findUnique({
+    where: { channel_externalId: { channel: "TELEGRAM", externalId: chatId } },
+    select: { tgBusinessConnId: true },
+  });
+  const connId = convo?.tgBusinessConnId;
+  const send = (id?: string | null) =>
+    tgCall("sendMessage", {
+      chat_id: chatId,
+      text,
+      ...(id ? { business_connection_id: id } : {}),
+    });
+
+  try {
+    await send(connId);
+  } catch (err) {
+    // После переподключения бота Telegram выдаёт новый id подключения, старый
+    // отвечает BUSINESS_PEER_INVALID. Берём самый свежий из пришедших сообщений.
+    if (!connId || !isBusinessPeerInvalid(err)) throw err;
+    const fresh = await prisma.conversation.findFirst({
+      where: { channel: "TELEGRAM", tgBusinessConnId: { not: null } },
+      orderBy: { lastMessageAt: "desc" },
+      select: { tgBusinessConnId: true },
+    });
+    const freshId = fresh?.tgBusinessConnId;
+    if (!freshId || freshId === connId) throw err;
+    await send(freshId);
+    await prisma.conversation.updateMany({
+      where: { channel: "TELEGRAM", externalId: chatId },
+      data: { tgBusinessConnId: freshId },
+    });
+  }
 }
 
 /** Вызов метода Bot API с файлами (multipart) — для отправки фото. */
@@ -112,7 +166,7 @@ async function tgUpload(method: string, form: FormData): Promise<void> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) throw new Error("Telegram не настроен (TELEGRAM_BOT_TOKEN)");
 
-  const res = await fetch(`${API}${token}/${method}`, {
+  const res = await tgFetch(`${API}${token}/${method}`, {
     method: "POST",
     body: form,
   });
@@ -140,7 +194,41 @@ export async function sendTelegramFiles(
   chatId: string,
   files: TgFile[],
   caption: string,
+  originals = false,
 ): Promise<number> {
+  if (originals) {
+    let sent = 0;
+    for (let i = 0; i < files.length; i += ALBUM_LIMIT) {
+      const chunk = files.slice(i, i + ALBUM_LIMIT);
+      const form = new FormData();
+      form.append("chat_id", chatId);
+      if (chunk.length === 1) {
+        form.append("document", chunk[0].blob, chunk[0].name);
+        if (caption) form.append("caption", caption.slice(0, 1024));
+        await tgUpload("sendDocument", form);
+      } else {
+        form.append(
+          "media",
+          JSON.stringify(
+            chunk.map((_, idx) => ({
+              type: "document",
+              media: "attach://f" + idx,
+              ...(idx === 0 && caption
+                ? { caption: caption.slice(0, 1024) }
+                : {}),
+            })),
+          ),
+        );
+        chunk.forEach((file, idx) =>
+          form.append("f" + idx, file.blob, file.name),
+        );
+        await tgUpload("sendMediaGroup", form);
+      }
+      sent += chunk.length;
+      caption = "";
+    }
+    return sent;
+  }
   const images = files.filter((f) => f.isImage);
   const docs = files.filter((f) => !f.isImage);
   let sent = 0;
@@ -194,21 +282,96 @@ function contactName(from: {
   return full || (from.username ? `@${from.username}` : "Гость Telegram");
 }
 
+interface TgMessage {
+  photo?: { file_id: string; file_size?: number }[];
+  video?: { file_id: string; file_name?: string };
+  document?: { file_id: string; file_name?: string };
+  message_id: number;
+  chat: {
+    id: number;
+    type?: string;
+    first_name?: string;
+    last_name?: string;
+    username?: string;
+  };
+  from?: {
+    id?: number;
+    first_name?: string;
+    last_name?: string;
+    username?: string;
+  };
+  text?: string;
+  caption?: string;
+  contact?: { phone_number?: string };
+  /** Telegram для бизнеса: через какое подключение пришло */
+  business_connection_id?: string;
+  /** Сообщение отправил наш бот от имени аккаунта (ответ из CRM) */
+  sender_business_bot?: unknown;
+}
+
+function telegramMedia(
+  m: TgMessage,
+): import("@crmbase/shared").MessageAttachment[] {
+  const photo = m.photo?.at(-1);
+  if (photo)
+    return [{ kind: "image", url: "telegram:" + photo.file_id, name: "Фото" }];
+  if (m.video)
+    return [
+      {
+        kind: "video",
+        url: "telegram:" + m.video.file_id,
+        name: m.video.file_name ?? "Видео",
+      },
+    ];
+  if (m.document)
+    return [
+      {
+        kind: "file",
+        url: "telegram:" + m.document.file_id,
+        name: m.document.file_name ?? "Файл",
+      },
+    ];
+  return [];
+}
+
+/** Ссылка с токеном бота остаётся на сервере. */
+export async function fetchTelegramMedia(fileId: string): Promise<Response> {
+  if (!/^[\w-]+$/.test(fileId)) throw new Error("Неверный идентификатор файла");
+  const file = await tgCall<{ file_path?: string }>("getFile", {
+    file_id: fileId,
+  });
+  if (!file.file_path || file.file_path.includes(".."))
+    throw new Error("Файл недоступен в Telegram");
+  const base = (
+    process.env.TELEGRAM_API_BASE ?? "https://api.telegram.org"
+  ).replace(/\/$/, "");
+  return tgFetch(
+    base + "/file/bot" + process.env.TELEGRAM_BOT_TOKEN + "/" + file.file_path,
+    { signal: AbortSignal.timeout(20000) },
+  );
+}
+
 interface TgUpdate {
   update_id: number;
-  message?: {
-    message_id: number;
-    chat: { id: number };
-    from?: {
-      first_name?: string;
-      last_name?: string;
-      username?: string;
-    };
-    text?: string;
-    caption?: string;
-    contact?: { phone_number?: string };
+  message?: TgMessage;
+  business_message?: TgMessage;
+  business_connection?: {
+    id: string;
+    user?: { id: number };
+    is_enabled?: boolean;
+    can_reply?: boolean;
+    rights?: { can_reply?: boolean };
   };
 }
+
+/**
+ * Типы апдейтов. Business-апдейты по умолчанию НЕ приходят — их надо
+ * перечислить явно.
+ */
+const ALLOWED_UPDATES = ["message", "business_connection", "business_message"];
+
+/** Подключение → id владельца аккаунта, чтобы отличать его сообщения */
+const businessOwners = new Map<string, number>();
 
 /**
  * Режим приёма. По умолчанию опрос: он работает везде, где есть исходящая
@@ -224,9 +387,8 @@ export const telegramWebhookMode = () =>
  */
 export async function handleTelegramWebhook(body: unknown): Promise<number> {
   const u = body as TgUpdate | null;
-  if (!u?.message) return 0;
-  await ingestUpdate(u);
-  return 1;
+  if (!u) return 0;
+  return (await ingestUpdate(u)) ? 1 : 0;
 }
 
 /**
@@ -243,17 +405,41 @@ export async function registerTelegramWebhook(): Promise<void> {
     secret ? `?secret=${encodeURIComponent(secret)}` : ""
   }`;
   try {
-    await tgCall("setWebhook", { url, allowed_updates: ["message"] });
+    await tgCall("setWebhook", { url, allowed_updates: ALLOWED_UPDATES });
     log("info", { event: "telegramWebhookRegistered" });
   } catch (err) {
     log("error", { event: "telegramWebhookFailed", err: String(err) });
   }
 }
 
-/** Кладёт входящее сообщение в «Диалоги». */
-async function ingestUpdate(u: TgUpdate) {
+/** Кладёт апдейт в «Диалоги». Возвращает true, если сообщение принято. */
+async function ingestUpdate(u: TgUpdate): Promise<boolean> {
+  // Бота подключили к аккаунту или отключили — запоминаем владельца
+  const bc = u.business_connection;
+  if (bc) {
+    if (bc.user?.id) businessOwners.set(bc.id, bc.user.id);
+    log("info", {
+      event: "telegramBusinessConnection",
+      enabled: bc.is_enabled,
+      canReply: bc.rights?.can_reply ?? bc.can_reply,
+    });
+    return false;
+  }
+
+  if (u.business_message) {
+    await ingestBusiness(u.business_message);
+    return true;
+  }
+
   const m = u.message;
-  if (!m) return;
+  if (!m) return false;
+  // Рабочие группы не являются клиентскими обращениями.
+  if (isTelegramGroup(m.chat)) {
+    const reply = telegramGroupIdReply(m.chat, m.text ?? "");
+    if (reply)
+      await tgCall("sendMessage", { chat_id: String(m.chat.id), text: reply });
+    return true;
+  }
 
   // Текст либо подпись к вложению; голые вложения помечаем явно
   const text = m.text ?? m.caption ?? "[вложение]";
@@ -268,6 +454,37 @@ async function ingestUpdate(u: TgUpdate) {
     contactHandle: phone ?? (from.username ? `@${from.username}` : undefined),
     text: phone ? `${text}\nТелефон: ${phone}` : text,
     externalMessageId: String(m.message_id),
+    attachments: telegramMedia(m),
+  });
+  return true;
+}
+
+/**
+ * Личная переписка рабочего аккаунта (Telegram для бизнеса). Пишут обе
+ * стороны: клиент — входящее, владелец со своего телефона — исходящее.
+ * Контакт берём из чата: в личке он один и тот же в обе стороны.
+ */
+async function ingestBusiness(bm: TgMessage) {
+  // Ответ, который бот отправил из CRM, уже записан в историю при отправке
+  if (bm.sender_business_bot) return;
+
+  const connId = bm.business_connection_id ?? null;
+  const ownerId = connId ? (businessOwners.get(connId) ?? null) : null;
+  const direction = businessDirection(bm, ownerId);
+  const chat = bm.chat;
+  const text = bm.text ?? bm.caption ?? "[вложение]";
+  const phone = bm.contact?.phone_number;
+
+  await ingestIncoming({
+    channel: "TELEGRAM",
+    externalId: String(chat.id),
+    contactName: contactName(chat),
+    contactHandle: phone ?? (chat.username ? `@${chat.username}` : undefined),
+    text: phone ? `${text}\nТелефон: ${phone}` : text,
+    externalMessageId: String(bm.message_id),
+    attachments: telegramMedia(bm),
+    direction,
+    tgBusinessConnId: connId,
   });
 }
 
@@ -297,7 +514,7 @@ export function startTelegramPolling(): void {
             offset,
             // Длинный опрос: соединение висит до нового сообщения
             timeout: POLL_TIMEOUT_SEC,
-            allowed_updates: ["message"],
+            allowed_updates: ALLOWED_UPDATES,
           },
           [POLL_TIMEOUT_MS],
         );

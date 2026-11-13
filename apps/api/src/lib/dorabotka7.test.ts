@@ -77,11 +77,11 @@ describe("видимость разделов", () => {
 });
 
 describe("роль курьера", () => {
-  it("видит только доставку", () => {
+  it("видит доставку и справку для сотрудников", () => {
     const open = Object.keys(ROLE_ACCESS).filter((s) =>
       canAccess(s, "COURIER"),
     );
-    expect(open).toEqual(["delivery"]);
+    expect(open).toEqual(["help", "delivery"]);
   });
 
   it("не имеет доступа к деньгам и клиентам", () => {

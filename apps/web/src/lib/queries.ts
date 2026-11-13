@@ -25,7 +25,6 @@ import type {
   UserUpdateInput,
 } from "@crmbase/shared";
 import { api } from "./api";
-import { compressImage } from "./imageCompress";
 import type {
   AuditRow,
   Category,
@@ -263,7 +262,7 @@ export function useUploadDealAttachment() {
       itemLabel?: string;
     }) => {
       const fd = new FormData();
-      fd.append("file", await compressImage(v.file));
+      fd.append("file", v.file);
       if (v.kind) fd.append("kind", v.kind);
       if (v.itemLabel) fd.append("itemLabel", v.itemLabel);
       return api.upload(`/deals/${v.dealId}/attachments`, fd);
@@ -1186,12 +1185,48 @@ export function useSaveWorkshop() {
   return useMutation({
     mutationFn: (v: { dealId: string; items: WorkshopItem[] }) =>
       api.patch<WorkshopDeal>(`/workshop/${v.dealId}`, { items: v.items }),
-    onSuccess: (_d, v) => {
+    onSuccess: (data, v) => {
+      qc.setQueryData(["workshop", "deal", v.dealId], data);
       qc.invalidateQueries({ queryKey: ["workshop"] });
       qc.invalidateQueries({ queryKey: ["deal", v.dealId] });
     },
   });
 }
+
+export function useWelcomeBonus() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { clientId: string; amount: number }) =>
+      api.post("/loyalty/welcome", v),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["loyalty"] });
+    },
+  });
+}
+
+export const useSendOrderCard = () =>
+  useMutation({
+    mutationFn: (dealId: string) =>
+      api.post<{ sent: number; skipped?: string }>(
+        "/deals/" + dealId + "/telegram-card",
+        {},
+      ),
+  });
+
+export const useStaffDirectory = () =>
+  useQuery({
+    queryKey: ["staff-directory"],
+    queryFn: () =>
+      api.get<
+        {
+          id: string;
+          name: string;
+          active: boolean;
+          role: string;
+          position: string | null;
+        }[]
+      >("/users/directory"),
+  });
 
 /** «Привёл друг»: привязка пригласившего по номеру телефона */
 export function useLinkReferral() {

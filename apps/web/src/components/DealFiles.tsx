@@ -10,6 +10,7 @@ import {
   useDeleteDealAttachment,
   useUpdateDealAttachment,
   useUploadDealAttachment,
+  useSendOrderCard,
 } from "../lib/queries";
 import { toast } from "../lib/toast";
 import type { Attachment } from "../lib/types";
@@ -236,6 +237,7 @@ export function DealFiles({
   itemLabels?: string[];
 }) {
   const upload = useUploadDealAttachment();
+  const sendCard = useSendOrderCard();
   const update = useUpdateDealAttachment();
   const remove = useDeleteDealAttachment();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -419,6 +421,27 @@ export function DealFiles({
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <span className="label mb-0">{title}</span>
+        <button
+          type="button"
+          className="btn-outline text-xs"
+          disabled={
+            sendCard.isPending ||
+            !attachments.some((a) => a.kind === "BEFORE" || a.kind === "AFTER")
+          }
+          onClick={() =>
+            sendCard.mutate(dealId, {
+              onSuccess: (r) =>
+                toast(r.skipped ?? "Карточка отправлена: файлов " + r.sent),
+              onError: () =>
+                toast(
+                  "Не удалось отправить карточку. Проверьте настройки Telegram.",
+                  "error",
+                ),
+            })
+          }
+        >
+          {sendCard.isPending ? "Отправляем…" : "Карточка в Telegram"}
+        </button>
         {upload.isPending && (
           <span className="text-xs text-ink-900/40">Загрузка…</span>
         )}
@@ -427,7 +450,7 @@ export function DealFiles({
         ref={inputRef}
         type="file"
         multiple
-        accept="image/*,application/pdf"
+        accept="image/*,video/*,application/pdf"
         className="hidden"
         aria-label="Файлы заказа"
         onChange={(e) => onFiles(e.target.files)}

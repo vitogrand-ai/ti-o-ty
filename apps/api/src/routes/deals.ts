@@ -38,6 +38,7 @@ import {
   useInviteDiscount,
 } from "../lib/loyalty";
 import { newPortalToken } from "../lib/portal";
+import { sendOrderCard } from "../lib/telegramCard";
 import { serialize } from "../lib/serialize";
 import { readCompany } from "../lib/settings";
 // ─── Доработка 7 (за флагами; при выключенном модуле вызовы ничего не делают) ───
@@ -169,6 +170,7 @@ function orderFields(
       i.itemCategory || itemCategoryFor(i.itemName || fallbackItem) || null,
     workCategory: i.workCategory || null,
     deliveryType: i.deliveryType || null,
+    deliveryAddress: i.deliveryAddress || null,
     deliveryCost: i.deliveryCost ?? null,
     deliveryAt: i.deliveryAt ?? null,
     pickupAt: i.pickupAt ?? null,
@@ -219,6 +221,9 @@ async function buildTitle(
 
 async function buildItems(
   items: {
+    selfCleaned?: boolean;
+    repaired?: boolean;
+    painted?: boolean;
     productId: string;
     quantity: number;
     price?: number;
@@ -241,6 +246,9 @@ async function buildItems(
     const price = i.price ?? base;
     const brand = (i.itemBrand ?? "").trim();
     built.push({
+      selfCleaned: i.selfCleaned ?? false,
+      repaired: i.repaired ?? false,
+      painted: i.painted ?? false,
       productId: i.productId,
       quantity: i.quantity,
       price,
@@ -580,7 +588,10 @@ deals.patch("/:id/stage", zValidator("json", dealStageUpdate), async (c) => {
       kind: stage.kind,
     });
     // Списание расходников по нормам — один раз на заказ, при выдаче
-    if (stage.kind === "WON") await writeOffForDeal(id, c.get("user").name);
+    if (stage.kind === "WON") {
+      await writeOffForDeal(id, c.get("user").name);
+      await sendOrderCard(id);
+    }
   } catch (err) {
     log("error", {
       event: "dorabotka7OnStageFailed",
@@ -690,6 +701,48 @@ deals.delete(
 );
 
 // ─────────────────── Вложения сделки ───────────────────
+
+deals.get("/:id/conversations", async (c) => {
+  const deal = await prisma.deal.findUnique({
+    where: { id: c.req.param("id") },
+    select: { clientId: true },
+  });
+  if (!deal) return c.json({ error: "Заказ не найден" }, 404);
+  return c.json(
+    await prisma.conversation.findMany({
+      where: { clientId: deal.clientId },
+      select: { id: true, channel: true },
+      orderBy: { updatedAt: "desc" },
+    }),
+  );
+});
+
+deals.patch(
+  "/:id/payment-qr",
+  zValidator("json", z.object({ value: z.string().trim().max(2000) })),
+  async (c) => {
+    const deal = await prisma.deal.update({
+      where: { id: c.req.param("id") },
+      data: { paymentQrPayload: c.req.valid("json").value || null },
+      select: { id: true, paymentQrPayload: true },
+    });
+    return c.json(deal);
+  },
+);
+
+deals.post("/:id/telegram-card", async (c) => {
+  try {
+    return c.json(await sendOrderCard(c.req.param("id"), true));
+  } catch {
+    return c.json(
+      {
+        error:
+          "Карточка не отправлена полностью. Проверьте доступ бота к группе и повторите отправку.",
+      },
+      502,
+    );
+  }
+});
 
 deals.post("/:id/attachments", async (c) => {
   const dealId = c.req.param("id");
@@ -843,7 +896,7 @@ deals.post(
       .join(" · ");
 
     try {
-      const sent = await sendTelegramFiles(chatId, files, caption);
+      const sent = await sendTelegramFiles(chatId, files, caption, true);
       return c.json({ sent });
     } catch (err) {
       // Ошибку Telegram показываем менеджеру как есть: чаще всего это

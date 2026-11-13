@@ -1,5 +1,5 @@
 /**
- * WhatsApp, Instagram и Telegram через агрегатор Wazzup24.
+ * WhatsApp, Instagram, Telegram и MAX через агрегатор Wazzup24.
  *
  * Приём — вебхуком: Wazzup шлёт POST на публичный адрес CRM, поэтому канал
  * заработает только когда API доступен извне (туннель или домен). Адрес
@@ -16,7 +16,9 @@
  *   PUBLIC_API_URL       — публичный адрес API (для регистрации вебхука)
  */
 import { ingestIncoming } from "../lib/inbox";
+import { providerAttachment } from "../lib/incomingMedia";
 import { log } from "../lib/log";
+import { wazzupMaxIncoming } from "../lib/wazzupMax";
 
 const API = "https://api.wazzup24.com/v3";
 
@@ -105,6 +107,18 @@ export async function sendWazzupTelegram(chatId: string, text: string) {
   });
 }
 
+/** Ответ в MAX через рабочий номер, сохранённый в идентификаторе диалога. */
+export async function sendWazzupMax(
+  channelId: string,
+  chatId: string,
+  text: string,
+) {
+  await wazzupCall("/message", {
+    method: "POST",
+    body: JSON.stringify({ channelId, chatType: "max", chatId, text }),
+  });
+}
+
 /**
  * Ответ в Instagram — и в директ, и в комментарий под постом: Wazzup держит
  * их одним чатом, отвечать надо тем же chatId, что пришёл во входящем.
@@ -148,6 +162,8 @@ export async function registerWazzupWebhook(): Promise<void> {
 }
 
 interface WazzupMessage {
+  contentUri?: string;
+  fileName?: string;
   messageId: string;
   channelId: string;
   chatId: string;
@@ -183,7 +199,10 @@ export async function handleWazzupWebhook(body: unknown): Promise<number> {
         contactHandle: phone ? `+${phone}` : undefined,
         text,
         externalMessageId: m.messageId,
+        attachments: providerAttachment(m),
       });
+    } else if (chatType === "max") {
+      await ingestIncoming(wazzupMaxIncoming(m));
     } else if (chatType === "instagram") {
       // Директ и комментарии под постами Wazzup отдаёт одним чатом; отвечаем
       // тем же chatId, поэтому храним его как есть, без префикса.
@@ -196,6 +215,7 @@ export async function handleWazzupWebhook(body: unknown): Promise<number> {
           : undefined,
         text,
         externalMessageId: m.messageId,
+        attachments: providerAttachment(m),
       });
     } else if (chatType === "whatsapp") {
       const phone = (m.contact?.phone ?? m.chatId).replace(/\D/g, "");
@@ -206,6 +226,7 @@ export async function handleWazzupWebhook(body: unknown): Promise<number> {
         contactHandle: `+${phone}`,
         text,
         externalMessageId: m.messageId,
+        attachments: providerAttachment(m),
       });
     } else {
       // Незнакомый транспорт: сохраняем как «другое», чтобы не потерять
@@ -215,6 +236,7 @@ export async function handleWazzupWebhook(body: unknown): Promise<number> {
         contactName: m.contact?.name ?? m.chatId,
         text,
         externalMessageId: m.messageId,
+        attachments: providerAttachment(m),
       });
     }
     taken++;

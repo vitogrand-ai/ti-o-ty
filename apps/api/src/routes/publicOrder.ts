@@ -15,6 +15,7 @@
  * отказа сюда структурно попасть не могут. Сама вёрстка — в `lib/orderPage.ts`.
  */
 import { Prisma } from "@prisma/client";
+import { cashbackFor } from "@crmbase/shared";
 import { Hono } from "hono";
 import { prisma } from "../db";
 import { ingestIncoming } from "../lib/inbox";
@@ -22,6 +23,8 @@ import { orderPageBody } from "../lib/orderPage";
 import { errorBody, page } from "../lib/publicPage";
 import { allowHit, clientIp } from "../lib/rateLimit";
 import { readCompany } from "../lib/settings";
+import { getLoyaltySettings } from "../lib/loyalty";
+import { publicReceipt } from "../lib/publicReceipt";
 
 export const publicOrder = new Hono();
 
@@ -41,6 +44,7 @@ const NO_STORE = { "Cache-Control": "no-store" } as const;
  * поэтому новое поле заказа не окажется снаружи само собой.
  */
 const dealSelect = Prisma.validator<Prisma.DealSelect>()({
+  client: { select: { loyalty: { select: { balance: true } } } },
   id: true,
   number: true,
   amount: true,
@@ -74,7 +78,7 @@ const dealSelect = Prisma.validator<Prisma.DealSelect>()({
     },
   },
   payments: {
-    select: { amount: true, paidAt: true },
+    select: { amount: true, paidAt: true, method: true },
     orderBy: { paidAt: "asc" },
   },
 });
@@ -146,9 +150,32 @@ publicOrder.get("/:token", async (c) => {
     data: { publicViewCount: { increment: 1 }, publicViewedAt: new Date() },
   });
 
+  const cfg = await getLoyaltySettings();
+  const redeemed = deal.payments
+    .filter((p) => p.method === "BONUS")
+    .reduce((sum, p) => sum + Number(p.amount), 0);
+  const earned = await prisma.loyaltyTxn.findFirst({
+    where: { dealId: deal.id, type: "EARN" },
+    select: { amount: true },
+  });
   return c.html(
     page(
-      orderPageBody(toPageData(deal), c.req.param("token"), company),
+      orderPageBody(
+        {
+          ...toPageData(deal),
+          cashback:
+            earned?.amount ??
+            cashbackFor(
+              Math.max(0, Number(deal.amount) - redeemed),
+              undefined,
+              cfg,
+            ),
+          cashbackAwarded: !!earned,
+          loyaltyBalance: deal.client.loyalty?.balance ?? 0,
+        },
+        c.req.param("token"),
+        company,
+      ),
       `Заказ № ${deal.number}`,
     ),
     200,
@@ -161,6 +188,22 @@ publicOrder.get("/:token", async (c) => {
  * приходит к менеджеру вместе со всей перепиской, а не в отдельный ящик, и
  * попадает в счётчик непрочитанных.
  */
+publicOrder.get("/:token/receipt", async (c) => {
+  const ip = clientIp((h) => c.req.header(h));
+  if (!allowHit("order-receipt:" + ip, MAX_VIEWS, WINDOW_MS))
+    return c.text("Попробуйте позже", 429);
+  const deal = await prisma.deal.findUnique({
+    where: { publicToken: c.req.param("token") },
+    select: dealSelect,
+  });
+  if (!deal) return c.text("Квитанция не найдена или ссылка отозвана", 404);
+  return c.html(
+    publicReceipt(toPageData(deal), await readCompany()),
+    200,
+    NO_STORE,
+  );
+});
+
 publicOrder.post("/:token/ask", async (c) => {
   const ip = clientIp((h) => c.req.header(h));
   const token = c.req.param("token");

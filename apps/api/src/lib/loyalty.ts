@@ -195,6 +195,7 @@ export async function redeem(
  * Вызывается ежедневной джобой; идемпотентно — партия гасится один раз.
  */
 export async function expireBatches(db: Tx = prisma): Promise<number> {
+  if (db === prisma) return prisma.$transaction((tx) => expireBatches(tx));
   const now = new Date();
   const stale = await db.loyaltyTxn.findMany({
     where: { remaining: { gt: 0 }, expiresAt: { lte: now } },
@@ -203,8 +204,17 @@ export async function expireBatches(db: Tx = prisma): Promise<number> {
   if (stale.length === 0) return 0;
 
   const byAccount = new Map<string, number>();
-  for (const b of stale)
-    byAccount.set(b.accountId, (byAccount.get(b.accountId) ?? 0) + b.remaining);
+  for (const b of stale) {
+    const claimed = await db.loyaltyTxn.updateMany({
+      where: { id: b.id, remaining: b.remaining },
+      data: { remaining: 0 },
+    });
+    if (claimed.count === 1)
+      byAccount.set(
+        b.accountId,
+        (byAccount.get(b.accountId) ?? 0) + b.remaining,
+      );
+  }
 
   for (const [accountId, amount] of byAccount) {
     await db.loyaltyTxn.create({
@@ -221,11 +231,6 @@ export async function expireBatches(db: Tx = prisma): Promise<number> {
       data: { balance: { decrement: amount } },
     });
   }
-  await db.loyaltyTxn.updateMany({
-    where: { id: { in: stale.map((b) => b.id) } },
-    data: { remaining: 0 },
-  });
-
   return [...byAccount.values()].reduce((a, b) => a + b, 0);
 }
 
@@ -238,12 +243,14 @@ export async function awardForDeal(
   db: Tx,
   dealId: string,
 ): Promise<number | null> {
+  if (db === prisma)
+    return prisma.$transaction((tx) => awardForDeal(tx, dealId));
   const cfg = await getLoyaltySettings(db);
   if (!cfg.enabled) return null;
 
   const deal = await db.deal.findUnique({
     where: { id: dealId },
-    select: { id: true, clientId: true, payments: true },
+    select: { id: true, clientId: true, amount: true, payments: true },
   });
   if (!deal) return null;
 
@@ -253,15 +260,13 @@ export async function awardForDeal(
   });
   if (already) return null;
 
-  const account = await db.loyaltyAccount.findUnique({
-    where: { clientId: deal.clientId },
-  });
-  if (!account) return null; // клиент не в программе — не начисляем
+  const account = await ensureAccount(deal.clientId, db);
 
   // Только живые деньги: бонусные оплаты в базу кэшбэка не входят
-  const paidMoney = deal.payments
-    .filter((p) => p.method !== "BONUS")
+  const redeemed = deal.payments
+    .filter((p) => p.method === "BONUS")
     .reduce((acc, p) => acc + Number(p.amount), 0);
+  const paidMoney = Math.max(0, Number(deal.amount) - redeemed);
   if (paidMoney <= 0) return null;
 
   const lifetime = Number(account.lifetimeSpend) + paidMoney;
@@ -439,14 +444,16 @@ export async function linkInviterByPhone(
   const cfg = params.cfg;
   // Пригласивший мог сам ещё не быть в программе — заводим ему счёт
   const inviterAccount = await ensureAccount(inviter.id, db);
-  await db.loyaltyAccount.update({
-    where: { id: account.id },
+  const linked = await db.loyaltyAccount.updateMany({
+    where: { id: account.id, referredById: null },
     data: {
       referredById: inviterAccount.id,
       inviteDiscountPct: Math.round(cfg.referralInviteeDiscountPct),
       referralRewardedAt: new Date(),
     },
   });
+  if (linked.count !== 1)
+    return { ok: false, status: 409, error: "Пригласивший уже указан" };
   if (cfg.referralInviter > 0) {
     await credit(db, {
       accountId: inviterAccount.id,

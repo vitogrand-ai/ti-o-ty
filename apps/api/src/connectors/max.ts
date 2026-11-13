@@ -12,13 +12,21 @@
  */
 import { ingestIncoming } from "../lib/inbox";
 import { log } from "../lib/log";
+import { parseWazzupMaxTarget } from "../lib/wazzupMax";
+import { sendWazzupMax, wazzupConfigured } from "./wazzup";
 
 const API = () => process.env.MAX_API_URL ?? "https://platform-api2.max.ru";
 
-export const maxConfigured = () => !!process.env.MAX_BOT_TOKEN;
+export const maxConfigured = () =>
+  !!process.env.MAX_BOT_TOKEN || wazzupConfigured();
 
 /** Отправка сообщения в чат MAX */
 export async function sendMax(chatId: string, text: string): Promise<void> {
+  const target = parseWazzupMaxTarget(chatId);
+  if (target) {
+    await sendWazzupMax(target.channelId, target.chatId, text);
+    return;
+  }
   const token = process.env.MAX_BOT_TOKEN;
   if (!token) throw new Error("MAX не настроен (MAX_BOT_TOKEN)");
   const url = `${API()}/messages?chat_id=${encodeURIComponent(chatId)}`;

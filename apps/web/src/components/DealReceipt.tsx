@@ -8,6 +8,9 @@
  * Печать/PDF — window.print(), стили печати в styles.css (.doc-print-area).
  */
 import { createPortal } from "react-dom";
+import { downloadPdfSheet } from "../lib/pdfExport";
+import { QrCode } from "./QrCode";
+import { toast } from "../lib/toast";
 import { downloadDocSheet } from "../lib/docExport";
 import { date, money, num, rublesInWords } from "../lib/format";
 import { useSettings } from "../lib/queries";
@@ -129,7 +132,18 @@ export function DealReceipt({
             className="btn-primary"
             onClick={() => window.print()}
           >
-            🖨 Печать / PDF
+            Печать
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() =>
+              void downloadPdfSheet(`Квитанция №${deal.number}`).catch(() =>
+                toast("Не удалось создать PDF. Повторите скачивание.", "error"),
+              )
+            }
+          >
+            Скачать PDF
           </button>
         </div>
       </div>
@@ -151,6 +165,13 @@ export function DealReceipt({
               </p>
             </div>
           </div>
+          {deal.publicToken && (
+            <QrCode
+              size={88}
+              value={`${window.location.origin}/o/${deal.publicToken}`}
+              label="Квитанция, статус и бонусы по заказу"
+            />
+          )}
           <div className="rc-no">
             <p className="rc-no-label">Квитанция-договор</p>
             <p className="rc-no-value">№ {deal.number}</p>

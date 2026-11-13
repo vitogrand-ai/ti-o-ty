@@ -14,6 +14,7 @@ import {
   useLinkReferral,
   useLoyalty,
   useReviewBonus,
+  useWelcomeBonus,
 } from "../lib/queries";
 import { toast } from "../lib/toast";
 import type { LoyaltyTxn } from "../lib/types";
@@ -38,6 +39,7 @@ export function LoyaltyPanel({ clientId }: { clientId: string }) {
   const adjust = useAdjustLoyalty();
   const review = useReviewBonus();
   const referral = useLinkReferral();
+  const welcomeBonus = useWelcomeBonus();
   // «Привёл друг»: админ вписывает номер того, кто привёл клиента —
   // и при подключении, и позже в карточке участника
   const [friendPhone, setFriendPhone] = useState("");
@@ -164,6 +166,56 @@ export function LoyaltyPanel({ clientId }: { clientId: string }) {
 
   return (
     <div className="space-y-4">
+      {canAdjust && !txns.some((t) => t.type === "WELCOME") && (
+        <div className="rounded-xl border border-sand-200 p-4">
+          <p className="mb-2 text-sm font-semibold">Приветственные бонусы</p>
+          <div className="flex flex-wrap gap-2">
+            {data.settings.welcomePresets.map((amount) => (
+              <button
+                key={amount}
+                type="button"
+                className="btn-outline"
+                onClick={() => setWelcome(String(amount))}
+              >
+                {amount}
+              </button>
+            ))}
+            <input
+              className="input max-w-36"
+              aria-label="Сумма приветственных бонусов"
+              inputMode="numeric"
+              placeholder="Своя сумма"
+              value={welcome}
+              onChange={(e) => setWelcome(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={
+                welcomeBonus.isPending ||
+                !Number.isInteger(Number(welcome)) ||
+                Number(welcome) <= 0
+              }
+              onClick={() =>
+                welcomeBonus.mutate(
+                  { clientId, amount: Number(welcome) },
+                  {
+                    onError: (e) =>
+                      toast(
+                        e instanceof ApiError
+                          ? e.message
+                          : "Не удалось начислить бонусы",
+                        "error",
+                      ),
+                  },
+                )
+              }
+            >
+              Начислить
+            </button>
+          </div>
+        </div>
+      )}
       {/* Баланс, уровень и промокод */}
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-sand-200 px-4 py-3">
@@ -204,19 +256,21 @@ export function LoyaltyPanel({ clientId }: { clientId: string }) {
       </p>
 
       {/* Ближайшее сгорание — повод напомнить клиенту */}
-      {data.nextExpiry && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-3">
-          <p className="text-sm">
-            <span className="font-medium">
-              {num(data.nextExpiry.remaining)} бонусов
-            </span>{" "}
-            сгорят {date(data.nextExpiry.expiresAt)}
-          </p>
-          <p className="mt-0.5 text-xs text-ink-900/50">
-            Хороший повод предложить чистку или уход
-          </p>
-        </div>
-      )}
+      {data.nextExpiry &&
+        new Date(data.nextExpiry.expiresAt).getTime() - Date.now() <=
+          30 * 86400000 && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-3">
+            <p className="text-sm">
+              <span className="font-medium">
+                {num(data.nextExpiry.remaining)} бонусов
+              </span>{" "}
+              сгорят {date(data.nextExpiry.expiresAt)}
+            </p>
+            <p className="mt-0.5 text-xs text-ink-900/50">
+              Хороший повод предложить чистку или уход
+            </p>
+          </div>
+        )}
 
       {/* Скидка приглашённому: висит до первого заказа */}
       {(acc.inviteDiscountPct ?? 0) > 0 && !acc.inviteDiscountUsedAt && (

@@ -19,6 +19,9 @@ const INLINE_SAFE = new Set([
   "image/webp",
   "image/bmp",
   "application/pdf",
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
 ]);
 
 /** Строит безопасный Response для отдачи файла с диска. */

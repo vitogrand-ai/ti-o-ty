@@ -15,6 +15,7 @@ import { zodErrorMap } from "../lib/form";
 import { useDeleteUser, useSaveUser, useUsers } from "../lib/queries";
 import { toast } from "../lib/toast";
 import type { UserRow } from "../lib/types";
+import { StaffFeedback } from "../components/StaffFeedback";
 
 export function UsersPage() {
   const { user: me } = useAuth();
@@ -22,6 +23,7 @@ export function UsersPage() {
   const removeUser = useDeleteUser();
   const [formUser, setFormUser] = useState<UserRow | null | undefined>();
   const [toDelete, setToDelete] = useState<UserRow | null>(null);
+  const [feedbackUser, setFeedbackUser] = useState<UserRow | null>(null);
 
   return (
     <div>
@@ -95,6 +97,13 @@ export function UsersPage() {
                     >
                       Изменить
                     </button>
+                    <button
+                      type="button"
+                      className="btn-ghost px-2 py-1 text-xs"
+                      onClick={() => setFeedbackUser(u)}
+                    >
+                      Вопросы и предложения
+                    </button>
                     {u.id !== me?.id && (
                       <button
                         type="button"
@@ -112,6 +121,13 @@ export function UsersPage() {
         </div>
       )}
 
+      <Modal
+        open={!!feedbackUser}
+        onClose={() => setFeedbackUser(null)}
+        title={`Обращения: ${feedbackUser?.name ?? ""}`}
+      >
+        {feedbackUser && <StaffFeedback userId={feedbackUser.id} />}
+      </Modal>
       <Modal
         open={formUser !== undefined}
         onClose={() => setFormUser(undefined)}

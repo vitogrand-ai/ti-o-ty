@@ -336,6 +336,15 @@ export function PlannerPage() {
                         </span>
                         {/* Светофор цеха: по кружку на изделие заказа —
                             тот же индикатор, что в воронке (доработка 8, п. 5) */}
+                        <span className="block truncate text-[10px] text-ink-900/60">
+                          {d.items
+                            ?.map((i) =>
+                              [i.itemName, i.product?.name]
+                                .filter(Boolean)
+                                .join(": "),
+                            )
+                            .join(" · ") || d.itemName}
+                        </span>
                         <WorkshopDots deal={d} size="xs" />
                       </button>
                     );

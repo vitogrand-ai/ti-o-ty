@@ -113,9 +113,11 @@ describe("страница заказа", () => {
 
   test("путь заказа отмечает текущий этап и пройденные", () => {
     const html = render(order());
-    expect(html).toContain('<li class="now"><b>Цех</b><span>сейчас здесь');
-    expect(html).toContain('<li class="past"><b>Новый заказ</b>');
-    expect(html).toContain("<b>Выдача заказа</b>");
+    expect(html).toContain('<li class="now"><b>В работе</b><span>сейчас здесь');
+    expect(html).toContain('<li class="past"><b>Принят</b>');
+    expect(html).toContain("<b>Готов</b>");
+    expect(html).toContain("<b>Выдан</b>");
+    expect(html).not.toContain("Путь заказа");
   });
 
   test("плановый срок готовности показан датой", () => {

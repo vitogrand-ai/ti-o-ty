@@ -52,7 +52,11 @@ export const CONNECTORS: Record<ChannelType, ChannelConnector> = {
   },
   AVITO: { isConfigured: avitoConfigured, send: sendAvito, intake: "poll" },
   VK: { isConfigured: vkConfigured, send: sendVk, intake: "poll" },
-  MAX: { isConfigured: maxConfigured, send: sendMax, intake: "poll" },
+  MAX: {
+    isConfigured: maxConfigured,
+    send: sendMax,
+    intake: process.env.MAX_BOT_TOKEN ? "poll" : "webhook",
+  },
   EMAIL: { isConfigured: mailConfigured, send: sendEmail, intake: "poll" },
   // Заявки с форм сайта приходят вебхуком, отвечать в этот канал некуда
   WEB: { isConfigured: () => true, intake: "webhook" },

@@ -31,6 +31,8 @@ import { settings } from "./routes/settings";
 import { sources } from "./routes/sources";
 import { tasks } from "./routes/tasks";
 import { users } from "./routes/users";
+import { revision8 } from "./routes/revision8";
+import { inboxMedia } from "./routes/inboxMedia";
 import { workshop } from "./routes/workshop";
 
 // ─── Доработка 7 (за флагами; см. lib/features.ts) ───
@@ -141,6 +143,8 @@ export function createApp(opts: AppOptions = {}): Hono {
   // Публичный роут авторизации (логин). Защита остальных групп — внутри их роутеров.
   api.route("/auth", auth);
   api.route("/users", users);
+  api.route("/revision8", revision8);
+  api.route("/inbox-media", inboxMedia);
   api.route("/audit", audit);
   api.route("/tasks", tasks);
   api.route("/interactions", interactions);

@@ -16,11 +16,16 @@ import { autoLeadFromConversation } from "./autoLead";
  * `direction: "OUT"` — для каналов, где менеджер отвечает и мимо CRM (опрос
  * Авито втягивает ответы из приложения): такое сообщение не увеличивает
  * «непрочитанные» и не переоткрывает диалог из архива.
+ *
+ * `tgBusinessConnId` — Telegram для бизнеса: по нему ответ из CRM уходит от
+ * имени рабочего аккаунта. Обновляется с каждым сообщением: после
+ * переподключения бота Telegram выдаёт новый id.
  */
 export async function ingestIncoming(
   input: InboxWebhookInput & {
     clientId?: string | null;
     direction?: "IN" | "OUT";
+    tgBusinessConnId?: string | null;
   },
 ) {
   const direction = input.direction ?? "IN";
@@ -58,6 +63,7 @@ export async function ingestIncoming(
         contactName: input.contactName ?? null,
         contactHandle: input.contactHandle ?? null,
         clientId,
+        tgBusinessConnId: input.tgBusinessConnId ?? null,
       },
     });
     isNew = true;
@@ -103,6 +109,10 @@ export async function ingestIncoming(
       // в CRM не должно затираться каждым новым входящим
       ...(input.contactName && !convo.contactName
         ? { contactName: input.contactName }
+        : {}),
+      ...(input.tgBusinessConnId &&
+      input.tgBusinessConnId !== convo.tgBusinessConnId
+        ? { tgBusinessConnId: input.tgBusinessConnId }
         : {}),
     },
   });

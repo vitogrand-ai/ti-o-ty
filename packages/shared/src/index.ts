@@ -76,6 +76,8 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
  * и проверок на API. Раздел доступен, если роль есть в списке.
  */
 export const ROLE_ACCESS: Record<string, Role[]> = {
+  help: Role.options,
+  albums: ["ADMIN", "DIRECTOR", "MANAGER"],
   // Дашборд построен на /api/analytics (закрыт requireManager),
   // поэтому EMPLOYEE его не видит — вместо него стартовая страница «Задачи».
   dashboard: ["ADMIN", "DIRECTOR", "MANAGER"],
@@ -294,6 +296,9 @@ export type ClientInput = z.infer<typeof clientInput>;
 // ───────────────────────────── Сделки ─────────────────────────────
 
 export const dealItemInput = z.object({
+  selfCleaned: z.boolean().optional(),
+  repaired: z.boolean().optional(),
+  painted: z.boolean().optional(),
   productId: z.string().min(1, "Выберите позицию каталога"),
   quantity: z.coerce
     .number()
@@ -741,6 +746,7 @@ export const dealInput = z.object({
   itemColor: z.string().max(200).optional().or(z.literal("")),
   /** Бренд изделия */
   itemBrand: z.string().max(100).optional().or(z.literal("")),
+  deliveryAddress: z.string().max(500).optional().or(z.literal("")),
   deliveryType: z.string().max(100).optional().or(z.literal("")),
   /**
    * Стоимость доставки готового изделия клиенту. В сумму заказа не входит
@@ -966,7 +972,7 @@ export const CHANNEL_COLORS: Record<ChannelType, string> = {
  */
 /** Вложение сообщения канала: фото или файл, который прислал клиент. */
 export const messageAttachment = z.object({
-  kind: z.enum(["image", "file"]).default("file"),
+  kind: z.enum(["image", "video", "file"]).default("file"),
   url: z.string().max(2000),
   name: z.string().max(200).optional(),
 });
@@ -1081,6 +1087,7 @@ export const SETTING_KEYS = {
 } as const;
 
 export const companySettings = z.object({
+  paymentQrPayload: z.string().max(2000).default(""),
   name: z.string().max(200).default(""),
   /** Юридическое лицо для документов: «ИП Дерипаско Василий Евгеньевич» */
   legalName: z.string().max(200).default(""),
@@ -1214,10 +1221,10 @@ export const loyaltySettings = z.object({
   enabled: z.boolean().default(true),
   /**
    * Единая ставка кэшбэка, % (доработка 6, п. 6): «автоматом клиенту
-   * присваивать бонусы с каждой покупки 7% от суммы заказа». Уровни как
+   * присваивать бонусы с каждой покупки 5% от суммы заказа». Уровни как
    * механика начисления больше не используются — ставка одна для всех.
    */
-  cashbackPct: z.number().min(0).max(100).default(7),
+  cashbackPct: z.number().min(0).max(100).default(5),
   /** Устаревшие ставки по уровням — оставлены для совместимости настроек */
   rates: z
     .object({

@@ -300,6 +300,8 @@ model Deal {
   itemCategory    String? // категория изделия (Обувь/Сумка/…)
   workCategory    String? // категория работ (Химчистка/Ремонт/…)
   deliveryType    String? // тип доставки (Офис/Курьер)
+  deliveryAddress String? // адрес доставки или вывоза
+  paymentQrPayload String? // ссылка или данные платёжного QR-кода
   deliveryCost    Decimal? @db.Decimal(12, 2) // стоимость доставки клиенту (в сумму заказа не входит)
   deliveryAt      DateTime? // дата и время доставки готового изделия клиенту
   pickupAt        DateTime? // дата и время вывоза: курьер забирает изделие у клиента
@@ -376,9 +378,47 @@ model DealItem {
   itemName  String? // наименование изделия («кроссовки»)
   itemColor String? // цвет изделия
   itemBrand String? // бренд в каноническом написании («Nike»)
+  selfCleaned Boolean @default(false)
+  repaired Boolean @default(false)
+  painted Boolean @default(false)
 
   @@index([dealId])
   @@index([productId])
+}
+
+/// Вопрос или предложение сотрудника
+model StaffFeedback {
+  id String @id @default(cuid())
+  userId String
+  text String
+  kind String @default("QUESTION")
+  implemented Boolean @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model PhotoAlbum {
+  id String @id @default(cuid())
+  title String
+  publicToken String? @unique
+  photos AlbumPhoto[]
+  createdAt DateTime @default(now())
+}
+
+model AlbumPhoto {
+  id String @id @default(cuid())
+  albumId String
+  album PhotoAlbum @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  name String
+  path String
+  mime String
+  tags String[] @default([])
+  pairKey String?
+  kind String?
+  createdAt DateTime @default(now())
+
+  @@index([albumId])
 }
 
 /// Оплата по сделке
@@ -465,6 +505,7 @@ model Conversation {
   snoozeNote      String? // о чём договорились при отсрочке
   sourceId        String? // ручное уточнение источника привлечения (канал — автоматом)
   source          LeadSource?      @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  tgBusinessConnId String? // Telegram для бизнеса: id подключения, ответ уходит от имени рабочего аккаунта
   messages        Message[]
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt

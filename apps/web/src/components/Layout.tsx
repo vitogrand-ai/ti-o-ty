@@ -95,6 +95,8 @@ const NAV: NavItem[] = [
     icon: <IconGear />,
     section: "settings",
   },
+  { to: "/help", label: "Справка", icon: <IconDoc />, section: "help" },
+  { to: "/albums", label: "Альбомы", icon: <IconBox />, section: "albums" },
   { to: "/audit", label: "Журнал", icon: <IconHistory />, section: "audit" },
 ];
 

@@ -98,6 +98,8 @@ const dealSelect = {
   readyAt: true,
   workshopState: true,
   masterName: true,
+  ownWorkshop: true,
+  workshop: { select: { name: true, isOwn: true } },
   createdAt: true,
   stage: { select: { id: true, name: true, color: true, isWorkshop: true } },
   items: {
@@ -133,6 +135,7 @@ workshop.get("/", async (c) => {
     serialize(
       rows.map((d) => ({
         ...d,
+        partnerName: d.workshop?.name ?? null,
         workshop: stateFor(d.items, d.workshopState, d.title),
       })),
     ),
@@ -149,6 +152,7 @@ workshop.get("/:id", async (c) => {
   return c.json(
     serialize({
       ...deal,
+      partnerName: deal.workshop?.name ?? null,
       workshop: stateFor(deal.items, deal.workshopState, deal.title),
     }),
   );
@@ -176,6 +180,7 @@ workshop.patch("/:id", zValidator("json", workshopPatchInput), async (c) => {
   return c.json(
     serialize({
       ...updated,
+      partnerName: updated.workshop?.name ?? null,
       workshop: stateFor(updated.items, updated.workshopState, updated.title),
     }),
   );

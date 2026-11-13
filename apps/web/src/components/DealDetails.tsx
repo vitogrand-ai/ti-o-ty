@@ -28,6 +28,7 @@ import {
   useRedeemLoyalty,
   useSaveTask,
   useUpdateTask,
+  useIssueDealLink,
 } from "../lib/queries";
 import { toast } from "../lib/toast";
 import { ApiError } from "../lib/api";
@@ -38,6 +39,8 @@ import { DealFiles, dealItemLabel, dealItemLabels } from "./DealFiles";
 import { DealLabels } from "./DealLabels";
 import { DealPublicLink } from "./DealPublicLink";
 import { DealReceipt } from "./DealReceipt";
+import { DealConversations } from "./DealConversations";
+import { PaymentQr } from "./PaymentQr";
 import { useFeature } from "../lib/queries7";
 import { Loading, SourceTag, StageBadge } from "./ui";
 import { WorkshopPanel } from "./Workshop";
@@ -59,6 +62,7 @@ export function DealDetails({
   const addTask = useSaveTask();
   const updateTask = useUpdateTask();
   const removeDeal = useDeleteDeal();
+  const issueLink = useIssueDealLink();
 
   const [editOpen, setEditOpen] = useState(false);
   const [receiptOpen, setReceiptOpen] = useState(false);
@@ -210,6 +214,7 @@ export function DealDetails({
         </div>
       </div>
 
+      <DealConversations dealId={deal.id} />
       {/* Основные атрибуты */}
       <div className="grid gap-3 rounded-xl bg-sand-50 p-4 text-sm sm:grid-cols-2 xl:grid-cols-3">
         <p>
@@ -250,6 +255,7 @@ export function DealDetails({
           <Field label="Категория работ" value={deal.workCategory} />
           <Field label="Тип оплаты" value={deal.paymentType} />
           <Field label="Тип доставки" value={deal.deliveryType} />
+          <Field label="Адрес доставки" value={deal.deliveryAddress} />
           <Field
             label="Дата и время вывоза"
             value={deal.pickupAt ? dateMaybeTime(deal.pickupAt) : null}
@@ -367,6 +373,7 @@ export function DealDetails({
       {/* Оплаты */}
       <div>
         <span className="label">Оплаты</span>
+        <PaymentQr dealId={deal.id} value={deal.paymentQrPayload} />
         {(deal.payments ?? []).map((p) => (
           <div
             key={p.id}
@@ -524,7 +531,15 @@ export function DealDetails({
           <button
             type="button"
             className="btn-outline"
-            onClick={() => setReceiptOpen(true)}
+            disabled={issueLink.isPending}
+            onClick={async () => {
+              try {
+                if (!deal.publicToken) await issueLink.mutateAsync(deal.id);
+                setReceiptOpen(true);
+              } catch {
+                toast("Не удалось создать ссылку для QR-кода", "error");
+              }
+            }}
           >
             🖨 Квитанция
           </button>

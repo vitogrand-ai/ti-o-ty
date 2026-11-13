@@ -221,7 +221,22 @@ const payrollRoute = createRoute({
   ),
 });
 
+const helpRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/help",
+  component: lazyRouteComponent(() => import("./pages/HelpPage"), "HelpPage"),
+});
+const albumsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/albums",
+  component: lazyRouteComponent(
+    () => import("./pages/AlbumsPage"),
+    "AlbumsPage",
+  ),
+});
 const routeTree = rootRoute.addChildren([
+  helpRoute,
+  albumsRoute,
   indexRoute,
   funnelRoute,
   plannerRoute,

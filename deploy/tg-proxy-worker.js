@@ -52,7 +52,7 @@ export default {
     }
 
     // ── Исходящие: CRM зовёт метод Bot API через нас ──
-    if (url.pathname.startsWith("/bot")) {
+    if (url.pathname.startsWith("/bot") || url.pathname.startsWith("/file/bot")) {
       const headers = new Headers();
       const ct = request.headers.get("Content-Type");
       // Пробрасываем только тип тела: остальные заголовки (Host, CF-*)

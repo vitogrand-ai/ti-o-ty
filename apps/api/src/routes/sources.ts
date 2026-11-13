@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { requireAuth, requireManager } from "../auth";
 import { prisma } from "../db";
 import { serialize } from "../lib/serialize";
+import { ACQUISITION_SOURCES } from "../lib/revision8";
 
 export const sources = new Hono();
 
@@ -12,6 +13,7 @@ sources.use("*", requireAuth, requireManager);
 // Источники привлечения с количеством клиентов и сделок
 sources.get("/", async (c) => {
   const data = await prisma.leadSource.findMany({
+    where: { name: { in: [...ACQUISITION_SOURCES] } },
     orderBy: { name: "asc" },
     include: { _count: { select: { clients: true, deals: true } } },
   });

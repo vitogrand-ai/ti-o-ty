@@ -19,6 +19,7 @@ import {
   useState,
 } from "react";
 import { ErrorState, Loading, PageHeader, Spinner } from "../components/ui";
+import { InboxAttachment } from "../components/InboxAttachment";
 import { date, dateTime } from "../lib/format";
 import {
   useArchiveDeadConversations,
@@ -738,35 +739,14 @@ function ThreadView({
                 во ВКонтакте (доработка 6, п. 1) */}
             {!!m.attachments?.length && (
               <div className="mt-1.5 flex max-w-[78%] flex-wrap gap-1.5">
-                {m.attachments.map((att) =>
-                  att.kind === "image" ? (
-                    <a
-                      key={att.url}
-                      href={att.url}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                      className="block h-28 w-28 overflow-hidden rounded-xl border border-sand-200 bg-sand-100 transition-transform hover:scale-105"
-                      title={att.name ?? "Открыть фото"}
-                    >
-                      <img
-                        src={att.url}
-                        alt={att.name ?? "Фото от клиента"}
-                        loading="lazy"
-                        className="h-full w-full object-cover"
-                      />
-                    </a>
-                  ) : (
-                    <a
-                      key={att.url}
-                      href={att.url}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                      className="rounded-lg bg-sand-100 px-2.5 py-1.5 text-xs font-medium text-brand-600 hover:underline"
-                    >
-                      📎 {att.name ?? "файл"}
-                    </a>
-                  ),
-                )}
+                {m.attachments.map((att, index) => (
+                  <InboxAttachment
+                    key={att.url}
+                    messageId={m.id}
+                    index={index}
+                    attachment={att}
+                  />
+                ))}
               </div>
             )}
             <span className="mt-1 px-1 text-[11px] text-ink-900/35">

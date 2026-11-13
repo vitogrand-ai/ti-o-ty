@@ -28,14 +28,14 @@ export default defineConfig({
     // Проксируем API, чтобы фронтенд ходил на /api без CORS-забот в dev
     proxy: {
       "/api": {
-        target: "http://localhost:3002",
+        target: process.env.API_PROXY_TARGET ?? "http://localhost:3002",
         changeOrigin: true,
       },
       // Публичная страница заказа: короткий /o/<токен> → API, как в проде
       // (см. deploy/nginx-tiocrm.conf). Без этого ссылка из карточки сделки
       // в dev упиралась бы в SPA-роутинг.
       "/o": {
-        target: "http://localhost:3002",
+        target: process.env.API_PROXY_TARGET ?? "http://localhost:3002",
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/o/, "/api/order"),
       },

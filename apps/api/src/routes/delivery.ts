@@ -144,7 +144,24 @@ delivery.get("/", requireDeliveryAccess, async (c) => {
   const kindParam = c.req.query("kind");
   const dealId = c.req.query("dealId");
   const courierIdParam = c.req.query("courierId");
-  const range = date ? dayRange(date) : undefined;
+  const month = c.req.query("month");
+  if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
+    return c.json({ error: "Проверьте месяц" }, 400);
+  const monthStart = month ? parsePeriodDate(month + "-01") : null;
+  const nextMonth = month
+    ? parsePeriodDate(
+        new Date(
+          Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1),
+        )
+          .toISOString()
+          .slice(0, 10),
+      )
+    : null;
+  const range = date
+    ? dayRange(date)
+    : monthStart && nextMonth
+      ? { gte: monthStart, lt: nextMonth }
+      : undefined;
 
   const where: Prisma.DeliveryWhereInput = {
     ...(range ? { plannedAt: range } : {}),
@@ -282,7 +299,11 @@ delivery.post(
 
     const deal = await prisma.deal.findUnique({
       where: { id: i.dealId },
-      select: { id: true, client: { select: { phone: true } } },
+      select: {
+        id: true,
+        deliveryAddress: true,
+        client: { select: { phone: true } },
+      },
     });
     if (!deal) return c.json({ error: "Заказ не найден" }, 404);
 
@@ -300,7 +321,7 @@ delivery.post(
         kind: i.kind,
         courierId: i.courierId || null,
         status,
-        address: i.address || null,
+        address: i.address || deal.deliveryAddress || null,
         contact,
         plannedAt: i.plannedAt ? new Date(i.plannedAt) : null,
         cost: i.cost ?? null,

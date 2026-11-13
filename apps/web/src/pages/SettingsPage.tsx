@@ -815,6 +815,7 @@ function CompanyEditor() {
   const settings = useSettings();
   const save = useSaveSetting();
   const [values, setValues] = useState<CompanySettings>({
+    paymentQrPayload: "",
     name: "",
     legalName: "",
     phone: "",
@@ -837,6 +838,29 @@ function CompanyEditor() {
   return (
     <div className="card p-5">
       <h2 className="mb-4 text-lg font-semibold">Компания</h2>
+      <label className="label mb-4">
+        ID рабочей группы Telegram
+        <input
+          className="input mt-1"
+          value={values.telegramGroupChatId}
+          onChange={(e) => set("telegramGroupChatId", e.target.value)}
+          placeholder="Например: -1001234567890"
+          maxLength={64}
+        />
+        <span className="mt-1 block text-xs text-ink-900/60">
+          Добавьте бота CRM в группу и разрешите ему отправку документов.
+        </span>
+      </label>
+      <label className="label mb-4">
+        QR-код оплаты по умолчанию
+        <input
+          className="input mt-1"
+          value={values.paymentQrPayload}
+          onChange={(e) => set("paymentQrPayload", e.target.value)}
+          placeholder="Ссылка или данные QR-кода — можно заполнить позже"
+          maxLength={2000}
+        />
+      </label>
       <form
         className="space-y-3"
         onSubmit={async (e) => {

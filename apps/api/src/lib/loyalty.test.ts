@@ -35,11 +35,11 @@ describe("уровни лояльности", () => {
 });
 
 describe("кэшбэк", () => {
-  test("единая ставка 7% для всех, округление вниз", () => {
+  test("единая ставка 5% для всех, округление вниз", () => {
     // Доработка 6, п. 6: уровень на ставку больше не влияет
-    expect(cashbackFor(3000, "START")).toBe(210);
-    expect(cashbackFor(3000, "TITAN")).toBe(210);
-    expect(cashbackFor(999, "START")).toBe(69); // 69.93 → вниз
+    expect(cashbackFor(3000, "START")).toBe(150);
+    expect(cashbackFor(3000, "TITAN")).toBe(150);
+    expect(cashbackFor(999, "START")).toBe(49);
   });
 
   test("ставку можно поменять в настройках программы", () => {

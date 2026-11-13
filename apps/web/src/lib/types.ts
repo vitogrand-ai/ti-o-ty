@@ -114,6 +114,9 @@ export interface Attachment {
 }
 
 export interface DealItem {
+  selfCleaned?: boolean;
+  repaired?: boolean;
+  painted?: boolean;
   id: string;
   productId: string;
   quantity: number;
@@ -142,6 +145,7 @@ export interface Payment {
 }
 
 export interface Deal {
+  paymentQrPayload?: string | null;
   id: string;
   number: number;
   title: string;
@@ -160,6 +164,7 @@ export interface Deal {
   itemName: string | null;
   itemCategory: string | null;
   workCategory: string | null;
+  deliveryAddress?: string | null;
   deliveryType: string | null;
   /** Стоимость доставки клиенту (в сумму заказа не входит) */
   deliveryCost?: number | null;
@@ -318,7 +323,7 @@ export interface AuditRow {
 
 /** Вложение сообщения канала (фото клиента из ВК и т.п.) */
 export interface MessageAttachment {
-  kind: "image" | "file";
+  kind: "image" | "video" | "file";
   url: string;
   name?: string;
 }
@@ -597,6 +602,8 @@ export interface WorkshopItem {
 
 /** Заказ в разделе «Цех» */
 export interface WorkshopDeal {
+  ownWorkshop: boolean;
+  partnerName?: string | null;
   id: string;
   number: number;
   title: string;

@@ -24,6 +24,7 @@ import {
 } from "@crmbase/shared";
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
+import { z } from "zod";
 import type { AuthUser } from "../auth";
 import {
   requireAuth,
@@ -45,6 +46,44 @@ import { serialize } from "../lib/serialize";
 export const loyalty = new Hono();
 
 loyalty.use("*", requireAuth, requireStaff);
+loyalty.post(
+  "/welcome",
+  requireRole("ADMIN", "DIRECTOR"),
+  zValidator(
+    "json",
+    z.object({
+      clientId: z.string().min(1),
+      amount: z.number().int().min(1).max(1000000),
+    }),
+  ),
+  async (c) => {
+    const { clientId, amount } = c.req.valid("json");
+    const cfg = await getLoyaltySettings();
+    if (!cfg.enabled) return c.json({ error: "Программа выключена" }, 409);
+    const result = await prisma.$transaction(async (tx) => {
+      const account = await ensureAccount(clientId, tx);
+      if (
+        await tx.loyaltyTxn.findFirst({
+          where: { accountId: account.id, type: "WELCOME" },
+        })
+      )
+        return false;
+      await credit(tx, {
+        accountId: account.id,
+        type: "WELCOME",
+        amount,
+        ttlDays: cfg.welcomeTtlDays,
+        note: "Приветственные бонусы",
+        author: c.get("user").name,
+        cfg,
+      });
+      return true;
+    });
+    return result
+      ? c.json({ amount })
+      : c.json({ error: "Приветственные бонусы уже начислены" }, 409);
+  },
+);
 
 /** Сводка по счёту клиента: баланс, уровень, прогресс, история. */
 loyalty.get("/accounts/:clientId", async (c) => {

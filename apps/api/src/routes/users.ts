@@ -1,7 +1,7 @@
 import { userCreateInput, userUpdateInput } from "@crmbase/shared";
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
-import { type AuthUser, requireAuth, requireRole } from "../auth";
+import { type AuthUser, requireAuth, requireRole, requireStaff } from "../auth";
 import { prisma } from "../db";
 import { serialize } from "../lib/serialize";
 import { invalidateUser } from "../lib/userState";
@@ -9,7 +9,23 @@ import { invalidateUser } from "../lib/userState";
 export const users = new Hono();
 
 // Управление пользователями — только для администраторов
-users.use("*", requireAuth, requireRole("ADMIN"));
+users.use("*", requireAuth);
+users.get("/directory", requireStaff, async (c) =>
+  c.json(
+    await prisma.user.findMany({
+      where: { active: true },
+      select: {
+        id: true,
+        name: true,
+        active: true,
+        role: true,
+        position: true,
+      },
+      orderBy: { name: "asc" },
+    }),
+  ),
+);
+users.use("*", requireRole("ADMIN"));
 
 const safeSelect = {
   id: true,

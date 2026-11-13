@@ -43,7 +43,7 @@ import {
   useSaveProduct,
   useSources,
   useUploadDealAttachment,
-  useUsers,
+  useStaffDirectory,
 } from "../../lib/queries";
 import { toast } from "../../lib/toast";
 import type { Deal } from "../../lib/types";
@@ -65,6 +65,9 @@ const TABS: { key: TabKey; label: string }[] = [
 ];
 
 interface ItemRow {
+  selfCleaned: boolean;
+  repaired: boolean;
+  painted: boolean;
   productId: string;
   quantity: string;
   price: string; // пусто — взять из каталога
@@ -136,7 +139,7 @@ export function DealForm({
   const categories = useCategories();
   const pipelines = usePipelines();
   const sources = useSources();
-  const users = useUsers();
+  const users = useStaffDirectory();
   const workshops = usePartners("WORKSHOP");
   const save = useSaveDeal();
   const saveProduct = useSaveProduct();
@@ -162,6 +165,7 @@ export function DealForm({
     itemColor: deal?.itemColor ?? "",
     itemBrand: deal?.itemBrand ?? "",
     deliveryType: deal?.deliveryType ?? "",
+    deliveryAddress: deal?.deliveryAddress ?? "",
     deliveryCost: deal?.deliveryCost != null ? String(deal.deliveryCost) : "",
     // Дата и время доставки — раздельно и оба необязательны; полночь в базе
     // означает «время не указано»
@@ -202,6 +206,9 @@ export function DealForm({
     productId: "",
     quantity: "1",
     price: "",
+    selfCleaned: false,
+    repaired: false,
+    painted: false,
     note: "",
     itemName: "",
     itemColor: "",
@@ -212,6 +219,9 @@ export function DealForm({
       productId: i.productId,
       quantity: String(i.quantity),
       price: String(i.price),
+      selfCleaned: i.selfCleaned ?? false,
+      repaired: i.repaired ?? false,
+      painted: i.painted ?? false,
       note: i.note ?? "",
       itemName: i.itemName ?? "",
       itemColor: i.itemColor ?? "",
@@ -441,6 +451,9 @@ export function DealForm({
           productId: i.productId,
           quantity: Number(i.quantity) || 1,
           ...(i.price === "" ? {} : { price: Number(i.price) }),
+          selfCleaned: i.selfCleaned,
+          repaired: i.repaired,
+          painted: i.painted,
           note: i.note || "",
           itemName: i.itemName || "",
           itemColor: i.itemColor || "",
@@ -670,6 +683,17 @@ export function DealForm({
 
           {/* Доставка: курьер привозит готовое изделие клиенту */}
           <div>
+            {isPaidDelivery && (
+              <label className="label">
+                Адрес доставки
+                <input
+                  className="input mt-1"
+                  value={values.deliveryAddress}
+                  onChange={(e) => set("deliveryAddress", e.target.value)}
+                  placeholder="Улица, дом, квартира, подъезд"
+                />
+              </label>
+            )}
             <label className="label" htmlFor="df-delivery-at">
               Дата и время доставки
             </label>
@@ -880,8 +904,16 @@ export function DealForm({
             <label className="label" htmlFor="df-master">
               Мастер
             </label>
+            <datalist id="df-staff">
+              {(users.data ?? [])
+                .filter((u) => u.active)
+                .map((u) => (
+                  <option key={u.id} value={u.name} />
+                ))}
+            </datalist>
             <input
               id="df-master"
+              list="df-staff"
               className="input"
               value={values.masterName}
               onChange={(e) => set("masterName", e.target.value)}
@@ -971,6 +1003,24 @@ export function DealForm({
                   </button>
                 </div>
 
+                <div className="my-2 flex flex-wrap gap-4 text-xs">
+                  {(
+                    [
+                      ["selfCleaned", "Самостоятельная чистка"],
+                      ["repaired", "Ремонтировали"],
+                      ["painted", "Красили"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label key={key} className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={head[key]}
+                        onChange={(e) => patchItem({ [key]: e.target.checked })}
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
                 {/* Услуги этого изделия: чистка, покраска, ремонт — у каждой
                     своя цена */}
                 {group.map((idx) => {
@@ -1056,6 +1106,9 @@ export function DealForm({
                           {
                             ...emptyRow(),
                             itemName: head.itemName,
+                            selfCleaned: head.selfCleaned,
+                            repaired: head.repaired,
+                            painted: head.painted,
                             itemColor: head.itemColor,
                             itemBrand: head.itemBrand,
                           },
@@ -1235,7 +1288,7 @@ export function DealForm({
               ref={photoInputRef}
               type="file"
               multiple
-              accept="image/*,application/pdf"
+              accept="image/*,video/*,application/pdf"
               className="hidden"
               aria-label="Фото изделия"
               onChange={(e) => {

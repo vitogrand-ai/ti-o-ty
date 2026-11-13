@@ -20,6 +20,11 @@ import { CHANNEL_LABELS, normalizePhone } from "@crmbase/shared";
 import type { Conversation } from "@prisma/client";
 import { prisma } from "../db";
 import { log } from "./log";
+import {
+  acquisitionSource,
+  samePartnerContact,
+  isPartnerBusinessName,
+} from "./revision8";
 
 /** Каналы, из которых приходит именно заявка клиента. */
 const LEAD_CHANNELS = new Set([
@@ -32,20 +37,9 @@ const LEAD_CHANNELS = new Set([
   "WEB",
 ]);
 
-/** Название источника привлечения для канала. */
-const SOURCE_BY_CHANNEL: Record<string, string> = {
-  TELEGRAM: "Telegram",
-  WHATSAPP: "WhatsApp",
-  INSTAGRAM: "Instagram",
-  AVITO: "Авито",
-  VK: "ВКонтакте",
-  MAX: "MAX",
-  WEB: "Сайт",
-};
-
 /** Источник по каналу: находим в справочнике, при отсутствии — заводим. */
 async function sourceIdFor(channel: string): Promise<string | null> {
-  const name = SOURCE_BY_CHANNEL[channel];
+  const name = acquisitionSource(channel);
   if (!name) return null;
   const found = await prisma.leadSource.findFirst({
     where: { name },
@@ -81,8 +75,27 @@ export async function autoLeadFromConversation(
   firstText: string,
 ): Promise<string | null> {
   if (!LEAD_CHANNELS.has(convo.channel)) return null;
+  if (convo.kind !== "LEAD") return null;
 
   try {
+    const partners = await prisma.partner.findMany({
+      select: { name: true, contact: true, phoneNorm: true },
+    });
+    if (
+      isPartnerBusinessName(convo.contactName) ||
+      partners.some((p) =>
+        samePartnerContact(
+          { name: convo.contactName, phone: convo.contactHandle },
+          p,
+        ),
+      )
+    ) {
+      await prisma.conversation.update({
+        where: { id: convo.id },
+        data: { kind: "PARTNER" },
+      });
+      return null;
+    }
     const handle = convo.contactHandle ?? "";
     const phoneNorm = normalizePhone(handle);
     const isEmail = handle.includes("@") && handle.includes(".");
@@ -95,6 +108,19 @@ export async function autoLeadFromConversation(
         select: { id: true },
       });
       clientId = found?.id ?? null;
+    }
+    if (
+      clientId &&
+      (await prisma.conversation.findFirst({
+        where: { clientId, kind: "PARTNER" },
+        select: { id: true },
+      }))
+    ) {
+      await prisma.conversation.update({
+        where: { id: convo.id },
+        data: { kind: "PARTNER", clientId },
+      });
+      return null;
     }
     if (!clientId) {
       const client = await prisma.client.create({

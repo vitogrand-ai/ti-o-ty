@@ -31,6 +31,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useState } from "react";
 import { FeatureGate } from "../components/FeatureGate";
+import { DeliveryCalendar } from "../components/DeliveryCalendar";
 import { FieldError, FormErrors } from "../components/FormErrors";
 import { ConfirmDialog, Modal } from "../components/Modal";
 import {
@@ -93,10 +94,14 @@ function DeliveryContent() {
     navigate({ search: { date: v || undefined } });
   };
 
-  return isCourier(user?.role) ? (
-    <CourierRoute date={date} onDateChange={changeDate} />
-  ) : (
-    <OfficeRoute date={date} onDateChange={changeDate} />
+  return (
+    <>
+      {isCourier(user?.role) ? (
+        <CourierRoute date={date} onDateChange={changeDate} />
+      ) : (
+        <OfficeRoute date={date} onDateChange={changeDate} />
+      )}
+    </>
   );
 }
 
@@ -145,6 +150,7 @@ function CourierRoute({
   return (
     <div>
       <PageHeader title="Мой маршрут" subtitle="Рейсы на выбранный день" />
+      <DeliveryCalendar date={date} onSelect={onDateChange} />
 
       <input
         aria-label="Дата маршрута"
@@ -452,6 +458,7 @@ function OfficeRoute({
         }
       />
 
+      <DeliveryCalendar date={date} onSelect={onDateChange} />
       {canManage && summary.data && (
         <div className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
           <StatCard label="Рейсов за день" value={num(summary.data.total)} />

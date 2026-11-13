@@ -15,6 +15,7 @@ import { useSaveWorkshop, useWorkshopDeal } from "../lib/queries";
 import type { WorkshopItem } from "../lib/types";
 import { PhotoStrip } from "./DealFiles";
 import { Loading } from "./ui";
+import { toast } from "../lib/toast";
 import { StatusDot, StatusLegend } from "./WorkshopDot";
 
 /**
@@ -43,13 +44,25 @@ export function WorkshopPanel({
   if (!deal) return null;
 
   const items = deal.workshop ?? [];
-  const commit = (next: WorkshopItem[]) => save.mutate({ dealId, items: next });
+  const commit = (next: WorkshopItem[]) =>
+    save.mutate(
+      { dealId, items: next },
+      {
+        onError: () =>
+          toast("Не удалось сохранить светофор. Повторите действие.", "error"),
+      },
+    );
 
   const patch = (label: string, data: Partial<WorkshopItem>) =>
     commit(items.map((i) => (i.label === label ? { ...i, ...data } : i)));
 
   return (
-    <div>
+    <fieldset disabled={save.isPending} className="min-w-0">
+      {save.isPending && (
+        <p role="status" className="mb-2 text-xs text-ink-900/60">
+          Сохраняем статус…
+        </p>
+      )}
       <div className="mb-2 flex items-center justify-between gap-3">
         <span className="label mb-0">Светофор</span>
         <span className="text-xs text-ink-900/40">
@@ -124,6 +137,6 @@ export function WorkshopPanel({
       </div>
 
       <StatusLegend />
-    </div>
+    </fieldset>
   );
 }

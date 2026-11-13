@@ -11,17 +11,17 @@ import {
   type StageKind,
   clientStageHint,
   subtotalOf,
+  cashbackFor,
 } from "@crmbase/shared";
-import {
-  type PortalStage,
-  orderSteps,
-  paymentSummary,
-  readyLabel,
-} from "./portal";
+import { type PortalStage, paymentSummary, readyLabel } from "./portal";
 import { day, dayMaybeTime, esc, footer, jsLit, money } from "./publicPage";
+import { clientOrderStep } from "./revision8";
 
 /** Данные заказа в том виде, в каком они уходят на страницу. */
 export interface OrderPageData {
+  cashback?: number;
+  cashbackAwarded?: boolean;
+  loyaltyBalance?: number;
   number: number;
   amount: number;
   discount: number;
@@ -82,7 +82,15 @@ export function orderPageBody(
     d.itemCategory ||
     "";
 
-  const steps = orderSteps(d.stages, d.stage?.id ?? "");
+  const step = d.stage ? clientOrderStep(d.stage) : null;
+  const steps =
+    step === null
+      ? []
+      : ["Принят", "В работе", "Готов", "Выдан"].map((label, index) => ({
+          label,
+          past: index < step,
+          current: index === step,
+        }));
   const stepsHtml = steps
     .map(
       (s) =>
@@ -187,10 +195,14 @@ export function orderPageBody(
 
     ${
       stepsHtml
-        ? `<p class="cap sp">Путь заказа</p><ul class="steps">${stepsHtml}</ul>`
+        ? `<p class="cap sp">Статус заказа</p><ul class="steps">${stepsHtml}</ul>`
         : ""
     }
 
+    <p class="cap sp"><a href="/api/order/${encodeURIComponent(token)}/receipt">Открыть квитанцию</a></p>
+    <p class="cap sp">Программа лояльности</p>
+    <p>${kind === "LOST" ? "Заказ закрыт без начисления бонусов" : `${d.cashbackAwarded ? "Начислено" : "После выдачи начислим"}: <b>${Math.max(0, d.cashback ?? cashbackFor(d.amount))} бонусов</b>. 1 бонус = 1 ₽.`}</p>
+    ${d.loyaltyBalance !== undefined ? `<p>Баланс: ${Math.max(0, d.loyaltyBalance)} бонусов.</p>` : ""}
     <p class="cap sp">Сроки</p>
     ${readyHtml}
     ${issueHtml}

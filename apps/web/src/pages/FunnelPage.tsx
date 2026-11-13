@@ -186,10 +186,19 @@ export function FunnelPage() {
                           <span className="mr-1 font-mono text-[11px] text-ink-900/35">
                             №{deal.number}
                           </span>
-                          {deal.title}
+                          {deal.client?.name || deal.title}
                         </p>
                         <p className="mt-0.5 truncate text-[11px] text-ink-900/45">
-                          {deal.client?.name}
+                          {deal.items
+                            ?.map((i) =>
+                              [i.itemName, i.product?.name]
+                                .filter(Boolean)
+                                .join(": "),
+                            )
+                            .filter(Boolean)
+                            .join(" · ") ||
+                            deal.itemName ||
+                            deal.title}
                           {deal.owner ? ` · ${deal.owner.name}` : ""}
                           {deal.itemName ? ` · ${deal.itemName}` : ""}
                         </p>

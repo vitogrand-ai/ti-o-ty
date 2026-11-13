@@ -31,6 +31,7 @@ export function WorkshopPage() {
   // Мастеру показываем только цех; офису бывает нужен весь список в работе
   const isMaster = isMasterRole(user?.role);
   const [all, setAll] = useState(false);
+  const [workshopFilter, setWorkshopFilter] = useState("own");
   const deals = useWorkshopDeals(isMaster ? false : all);
   const hasBarcodes = useFeature("barcodes");
 
@@ -43,7 +44,11 @@ export function WorkshopPage() {
       />
     );
 
-  const rows = deals.data ?? [];
+  const rows = (deals.data ?? []).filter(
+    (d) =>
+      workshopFilter === "all" ||
+      (workshopFilter === "own" ? d.ownWorkshop : !d.ownWorkshop),
+  );
   const openId =
     search.open && rows.some((d) => d.id === search.open)
       ? search.open
@@ -82,6 +87,22 @@ export function WorkshopPage() {
         }
       />
 
+      <div className="mb-4 flex flex-wrap gap-2">
+        {[
+          ["own", "Наш цех"],
+          ["partner", "Партнёрский цех"],
+          ["all", "Все цеха"],
+        ].map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            className={workshopFilter === value ? "btn-primary" : "btn-outline"}
+            onClick={() => setWorkshopFilter(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       {rows.length === 0 ? (
         <div className="card p-8 text-center text-sm text-ink-900/50">
           В цехе сейчас пусто — заказы появятся здесь, когда перейдут на этап
@@ -117,6 +138,10 @@ export function WorkshopPage() {
                     </span>
                   )}
                 </div>
+                <p className="mb-3 text-sm text-ink-900/70">
+                  {open.ownWorkshop ? "Наш цех" : "Партнёрский цех"}
+                  {open.partnerName ? " · " + open.partnerName : ""}
+                </p>
                 {open.notes && (
                   <p className="mb-4 rounded-xl bg-sand-100 px-4 py-2.5 text-sm text-ink-900/70">
                     {open.notes}
@@ -126,23 +151,39 @@ export function WorkshopPage() {
                 <div className="mb-4 overflow-hidden rounded-xl border border-sand-200">
                   <table className="w-full text-sm">
                     <tbody>
-                      {open.items.map((i, idx) => (
+                      {Array.from(
+                        new Set(
+                          open.items.map(
+                            (i) =>
+                              [i.itemName, i.itemBrand, i.itemColor]
+                                .filter(Boolean)
+                                .join(", ") || open.title,
+                          ),
+                        ),
+                      ).map((label, idx) => (
                         <tr
-                          key={i.id}
+                          key={label}
                           className="border-b border-sand-100 last:border-0"
                         >
                           <td className="w-8 px-3 py-2 font-mono text-xs text-ink-900/35">
                             {idx + 1}
                           </td>
                           <td className="px-3 py-2">
-                            <span className="block font-medium">
-                              {[i.itemName, i.itemBrand, i.itemColor]
-                                .filter(Boolean)
-                                .join(", ") || open.title}
-                            </span>
+                            <span className="block font-medium">{label}</span>
                             <span className="block text-xs text-ink-900/55">
-                              {i.product?.name ?? "—"}
-                              {i.note ? ` · ${i.note}` : ""}
+                              {open.items
+                                .filter(
+                                  (i) =>
+                                    ([i.itemName, i.itemBrand, i.itemColor]
+                                      .filter(Boolean)
+                                      .join(", ") || open.title) === label,
+                                )
+                                .map((i) =>
+                                  [i.product?.name, i.note]
+                                    .filter(Boolean)
+                                    .join(" · "),
+                                )
+                                .join("; ")}
                             </span>
                           </td>
                         </tr>
