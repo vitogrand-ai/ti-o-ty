@@ -1,0 +1,307 @@
+{
+  "slides": 27,
+  "pdf_pages": 27,
+  "main_competitors": 27,
+  "candidate_records": 20,
+  "price_observations": 126,
+  "source_links": 48,
+  "scope": "Санкт-Петербург; Ленобласть и прочие регионы не включены",
+  "source_date": "2026-11-02",
+  "fresh_browsing": false,
+  "shared_layout_overflow_checks": "passed",
+  "slide_index": [
+    {
+      "slide": 1,
+      "title": "Ти-О-Ту\nРынок и цены Санкт-Петербурга",
+      "sources": [],
+      "note": "Проекты цен не являются утверждённым прайсом компании."
+    },
+    {
+      "slide": 2,
+      "title": "Три решения для руководства",
+      "sources": [],
+      "note": "Рекомендации аналитические. Оптимальная цена и фактическая прибыль пока не установлены."
+    },
+    {
+      "slide": 3,
+      "title": "Что вошло в петербургскую выборку",
+      "sources": [],
+      "note": "Санкт-Петербург в административных границах, включая Колпино и Кронштадт. Ленобласть исключена."
+    },
+    {
+      "slide": 4,
+      "title": "У «Ти-О-Ту» нет единой публичной цены",
+      "sources": [
+        "https://ti-o-ty.ru/",
+        "https://ti-o-ty.ru/himchistka-obuvi",
+        "https://ti-o-ty.ru/himchistka-krossovok"
+      ],
+      "note": "Публикация подтверждена в исходном исследовании; какой тариф фактически действует, не установлено."
+    },
+    {
+      "slide": 5,
+      "title": "Конкуренция идёт за разные задачи клиента",
+      "sources": [],
+      "note": "Аналитическая группировка по опубликованному ассортименту. Не рейтинг качества или долей рынка."
+    },
+    {
+      "slide": 6,
+      "title": "Чистка обуви: открытые ценовые ориентиры",
+      "sources": [
+        "https://spb.solefresh.ru/",
+        "https://2slab.ru/",
+        "https://xn--e1affelnmi.xn--p1ai/price",
+        "https://edikon.ru/uslugi-i-tseny/khimchistka-i-pokraska"
+      ],
+      "note": "* 2S Lab: на главной «от», в подробном перечне без «от». Противоречие сохранено."
+    },
+    {
+      "slide": 7,
+      "title": "Реставрация: сравнивать нужно операции",
+      "sources": [
+        "https://ti-o-ty.ru/pokraska-obuvi",
+        "https://2slab.ru/",
+        "https://dinastiya-spb.ru/",
+        "https://xn--e1affelnmi.xn--p1ai/price"
+      ],
+      "note": "Разница входных цен сама по себе не доказывает возможность повышения тарифа «Ти-О-Ту»."
+    },
+    {
+      "slide": 8,
+      "title": "Сумки: размер и подкладка меняют цену",
+      "sources": [
+        "https://rematelier.ru/restavracziya-kozhanyh-sumok/",
+        "https://xn--e1affelnmi.xn--p1ai/price",
+        "https://aleganna.ru/uslugi-price/"
+      ],
+      "note": "Это ориентиры разных комплексов. У Алеганны найдены расхождения между страницами прайса."
+    },
+    {
+      "slide": 9,
+      "title": "Бесплатный курьер уже есть у конкурентов",
+      "sources": [
+        "https://bonjourshoes.ru/",
+        "https://prachka.com/chistka-remont-obuvi/",
+        "https://spb.chisto-blisto.ru/",
+        "https://ti-o-ty.ru/"
+      ],
+      "note": "Порог 4 800 ₽ — предложение для теста, не текущие условия компании и не доказанный экономический минимум."
+    },
+    {
+      "slide": 10,
+      "title": "Положение «Ти-О-Ту»: что известно, а что нет",
+      "sources": [],
+      "note": "Качество фактического исполнения, доли рынка и причины ухода клиентов не измерены."
+    },
+    {
+      "slide": 11,
+      "title": "Рекомендуемый сценарий: «средний плюс»",
+      "sources": [],
+      "note": "Оптимальный сегмент — гипотеза для проверки. Публичных цен недостаточно для прогноза прибыли."
+    },
+    {
+      "slide": 12,
+      "title": "Проект цен: ориентиры для пилота",
+      "sources": [],
+      "note": "Проект из исследования. До публикации: подтвердить себестоимость, состав, срок и допустимость цены."
+    },
+    {
+      "slide": 13,
+      "title": "Пакеты: повышать вклад заказа",
+      "sources": [],
+      "note": "Базовая защита уже включена в глубокую чистку: одну и ту же операцию повторно не продавать."
+    },
+    {
+      "slide": 14,
+      "title": "Цена начинается с экономики заказа",
+      "sources": [],
+      "note": "Финансовая модель уже подготовлена в Excel. Условные расчёты отделены от фактов компании."
+    },
+    {
+      "slide": 15,
+      "title": "TiO₂: обещание требует доказательств",
+      "sources": [
+        "https://ti-o-ty.ru/",
+        "https://pubmed.ncbi.nlm.nih.gov/36837027/",
+        "https://sltc.org/product/evaluation-of-self-cleaning-properties-of-leather-surface-with-tio2-nanoparticles/"
+      ],
+      "note": "Научные данные относятся к исследованным материалам и режимам; не являются проверкой услуги компании."
+    },
+    {
+      "slide": 16,
+      "title": "План внедрения на 90 дней",
+      "sources": [],
+      "note": "KPI — проектные цели пилота, не текущие показатели. При старте 02.11.2026: до 30.01.2027."
+    },
+    {
+      "slide": 17,
+      "title": "Что проверить перед утверждением прайса",
+      "sources": [],
+      "note": "Строгие рыночные медианы в текущей выборке не рассчитаны: совместимость состава не подтверждена."
+    },
+    {
+      "slide": 18,
+      "title": "Решение: сначала сделать предложение управляемым",
+      "sources": [],
+      "note": "Все новые тарифы — проекты. Фактическая себестоимость и оптимальная цена пока не установлены."
+    },
+    {
+      "slide": 19,
+      "title": "Приложение • локальный реестр 1–7",
+      "sources": [
+        "https://bonjourshoes.ru/",
+        "https://edikon.ru/uslugi-i-tseny/khimchistka-i-pokraska",
+        "https://spb.dva-brata.ru/spb",
+        "https://2slab.ru/",
+        "https://dinastiya-spb.ru/",
+        "https://aleganna.ru/uslugi-price/",
+        "https://sby-spb.ru/"
+      ],
+      "note": "Источники — по номерам в конце и прямыми ссылками в заметках слайда. Факт работы не проверен."
+    },
+    {
+      "slide": 20,
+      "title": "Приложение • локальный реестр 8–14",
+      "sources": [
+        "https://spb.solefresh.ru/",
+        "https://sneaknfresh.ru/spb",
+        "https://akva-chistka.com/prices",
+        "https://spb.flfb.ru/dry_cleaning/shoes/",
+        "https://airo.ru/spb/himchistka-obuvi",
+        "https://rematelier.ru/restavracziya-kozhanyh-sumok/",
+        "https://luxgerasim.ru/remont-elitnih-sumok"
+      ],
+      "note": "Источники — по номерам в конце и прямыми ссылками в заметках слайда. Факт работы не проверен."
+    },
+    {
+      "slide": 21,
+      "title": "Приложение • локальный реестр 15–21",
+      "sources": [
+        "https://domovenok.spb.ru/uslugi/remont-obuvi/himchiska-obuvi-spb.html",
+        "https://prachka.com/chistka-remont-obuvi/",
+        "https://spb.chisto-blisto.ru/",
+        "https://mayhim.ru/adresa",
+        "https://sapojka.ru/",
+        "https://xn--e1affelnmi.xn--p1ai/price",
+        "https://studio-ah.site/"
+      ],
+      "note": "Источники — по номерам в конце и прямыми ссылками в заметках слайда. Факт работы не проверен."
+    },
+    {
+      "slide": 22,
+      "title": "Приложение • локальный реестр 22–27",
+      "sources": [
+        "https://restavrator-bolshoj-prospekt-petrogradskoj-storony.clients.site/",
+        "https://bleach-saintp.ru/uslugi/",
+        "https://spb.spravka.city/company/saffiano-4",
+        "https://apetta.ru/chistka_obuvi/",
+        "https://chistotronik.ru/types/khimchistka-krossovok",
+        "https://masterminutka.ru/contacts/stores/21854/"
+      ],
+      "note": "Источники — по номерам в конце и прямыми ссылками в заметках слайда. Факт работы не проверен."
+    },
+    {
+      "slide": 23,
+      "title": "Приложение • кандидаты 1–10",
+      "sources": [
+        "https://spb.spravka.city/company/novaya-perspektiva",
+        "https://orgzz.ru/spb/co/masterskaya_po_remontu_obuvi_i_izgotovleniyu_klyuchey/2285190",
+        "https://totadres.ru/sankt-peterburg/org/centr_bytovyh_uslug/543492",
+        "https://spb.spravka.city/company/masterskaya-po-remontu-obuvi-104",
+        "https://piter.nashigoroda.ru/adresa/38486/",
+        "https://kronstadt.ru/info/service.htm",
+        "https://kronstadt.ru/info/service.htm",
+        "https://kronstadt.ru/info/service.htm",
+        "https://kronstadt.ru/info/service.htm",
+        "https://www.yp.ru/detail/id/masterskaya_555_2951387/"
+      ],
+      "note": "Не включены в основной конкурентный рейтинг: работа организации и полный набор услуг не подтверждены."
+    },
+    {
+      "slide": 24,
+      "title": "Приложение • кандидаты 11–20",
+      "sources": [
+        "https://totadres.ru/sankt-peterburg/org/masterskaya_po_remontu_obuvi_i_kozhgalanterei/551932",
+        "https://spb.spravka.city/company/masterskaya-po-remontu-obuvi-370",
+        "https://urbanplaces.su/ru_sankt-peterburg/sankt-peterburg/card-5348552841396573-atele",
+        "https://spb.spravka.city/category/himchistka-obuvi-i-sumok/u-metro-admiraltejskaya",
+        "https://rting.ru/sankt-peterburg/himchistka_obuvi/district/admiraltejskij",
+        "https://rting.ru/sankt-peterburg/himchistka_obuvi/district/admiraltejskij",
+        "https://2gis.ru/spb/search/Ремонт%20обуви%20приморский%20район",
+        "https://2gis.ru/spb/search/Ремонт%20обуви%20приморский%20район",
+        "https://piter.nashigoroda.ru/c/97/n/primorskiy/",
+        "https://spb.spravker.ru/remont-obuvi/raion-nevskij/"
+      ],
+      "note": "Не включены в основной конкурентный рейтинг: работа организации и полный набор услуг не подтверждены."
+    },
+    {
+      "slide": 25,
+      "title": "Источники 1–18",
+      "sources": [
+        "https://ti-o-ty.ru/",
+        "https://ti-o-ty.ru/himchistka-obuvi",
+        "https://ti-o-ty.ru/himchistka-krossovok",
+        "https://spb.solefresh.ru/",
+        "https://2slab.ru/",
+        "https://xn--e1affelnmi.xn--p1ai/price",
+        "https://edikon.ru/uslugi-i-tseny/khimchistka-i-pokraska",
+        "https://ti-o-ty.ru/pokraska-obuvi",
+        "https://dinastiya-spb.ru/",
+        "https://rematelier.ru/restavracziya-kozhanyh-sumok/",
+        "https://aleganna.ru/uslugi-price/",
+        "https://bonjourshoes.ru/",
+        "https://prachka.com/chistka-remont-obuvi/",
+        "https://spb.chisto-blisto.ru/",
+        "https://pubmed.ncbi.nlm.nih.gov/36837027/",
+        "https://sltc.org/product/evaluation-of-self-cleaning-properties-of-leather-surface-with-tio2-nanoparticles/",
+        "https://spb.dva-brata.ru/spb",
+        "https://sby-spb.ru/"
+      ],
+      "note": "Нажмите на название источника. Дата исходной проверки — 02.11.2026; нового обновления сайтов не выполнялось."
+    },
+    {
+      "slide": 26,
+      "title": "Источники 19–36",
+      "sources": [
+        "https://sneaknfresh.ru/spb",
+        "https://akva-chistka.com/prices",
+        "https://spb.flfb.ru/dry_cleaning/shoes/",
+        "https://airo.ru/spb/himchistka-obuvi",
+        "https://luxgerasim.ru/remont-elitnih-sumok",
+        "https://domovenok.spb.ru/uslugi/remont-obuvi/himchiska-obuvi-spb.html",
+        "https://mayhim.ru/adresa",
+        "https://sapojka.ru/",
+        "https://studio-ah.site/",
+        "https://restavrator-bolshoj-prospekt-petrogradskoj-storony.clients.site/",
+        "https://bleach-saintp.ru/uslugi/",
+        "https://spb.spravka.city/company/saffiano-4",
+        "https://apetta.ru/chistka_obuvi/",
+        "https://chistotronik.ru/types/khimchistka-krossovok",
+        "https://masterminutka.ru/contacts/stores/21854/",
+        "https://spb.spravka.city/company/novaya-perspektiva",
+        "https://orgzz.ru/spb/co/masterskaya_po_remontu_obuvi_i_izgotovleniyu_klyuchey/2285190",
+        "https://totadres.ru/sankt-peterburg/org/centr_bytovyh_uslug/543492"
+      ],
+      "note": "Нажмите на название источника. Дата исходной проверки — 02.11.2026; нового обновления сайтов не выполнялось."
+    },
+    {
+      "slide": 27,
+      "title": "Источники 37–48",
+      "sources": [
+        "https://spb.spravka.city/company/masterskaya-po-remontu-obuvi-104",
+        "https://piter.nashigoroda.ru/adresa/38486/",
+        "https://kronstadt.ru/info/service.htm",
+        "https://www.yp.ru/detail/id/masterskaya_555_2951387/",
+        "https://totadres.ru/sankt-peterburg/org/masterskaya_po_remontu_obuvi_i_kozhgalanterei/551932",
+        "https://spb.spravka.city/company/masterskaya-po-remontu-obuvi-370",
+        "https://urbanplaces.su/ru_sankt-peterburg/sankt-peterburg/card-5348552841396573-atele",
+        "https://spb.spravka.city/category/himchistka-obuvi-i-sumok/u-metro-admiraltejskaya",
+        "https://rting.ru/sankt-peterburg/himchistka_obuvi/district/admiraltejskij",
+        "https://2gis.ru/spb/search/Ремонт%20обуви%20приморский%20район",
+        "https://piter.nashigoroda.ru/c/97/n/primorskiy/",
+        "https://spb.spravker.ru/remont-obuvi/raion-nevskij/"
+      ],
+      "note": "Нажмите на название источника. Дата исходной проверки — 02.11.2026; нового обновления сайтов не выполнялось."
+    }
+  ]
+}
