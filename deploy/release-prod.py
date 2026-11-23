@@ -71,7 +71,8 @@ if phase == 'prepare':
     assert manifest['commit'] == revision
     for name, digest in manifest['files'].items():
         assert hashlib.sha256((next_app/name).read_bytes()).hexdigest() == digest, name
-    assert (next_app/'bun.lock').read_bytes() == (live/'bun.lock').read_bytes()
+    # Git хранит LF; прежняя установка содержит тот же файл с CRLF.
+    assert (next_app/'bun.lock').read_bytes().replace(b'\r\n', b'\n') == (live/'bun.lock').read_bytes().replace(b'\r\n', b'\n')
     for relative in ['node_modules', 'apps/api/node_modules', 'packages/shared/node_modules']:
         source = live/relative
         if source.is_dir():
