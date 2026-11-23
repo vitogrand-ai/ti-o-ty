@@ -49,13 +49,23 @@ revision8.use("*", requireAuth);
 revision8.get("/feedback", async (c) => {
   const user = c.get("user");
   const userId = isManager(user.role) ? c.req.query("userId") : user.sub;
+  const rows = await prisma.staffFeedback.findMany({
+    where: userId ? { userId } : {},
+    orderBy: { createdAt: "desc" },
+    take: 300,
+  });
+  const people = await prisma.user.findMany({
+    where: { id: { in: rows.map((x) => x.userId) } },
+    select: { id: true, name: true },
+  });
   return c.json(
     serialize(
-      await prisma.staffFeedback.findMany({
-        where: userId ? { userId } : {},
-        orderBy: { createdAt: "desc" },
-        take: 300,
-      }),
+      rows.map((x) => ({
+        ...x,
+        user: {
+          name: people.find((u) => u.id === x.userId)?.name ?? "Сотрудник",
+        },
+      })),
     ),
   );
 });
@@ -84,7 +94,13 @@ revision8.post(
     return c.json(
       serialize(
         await prisma.staffFeedback.create({
-          data: { userId, text: input.text, kind: input.kind },
+          data: {
+            userId,
+            text: input.text,
+            kind: input.kind,
+            authorId: user.sub,
+            authorName: user.name,
+          },
         }),
       ),
       201,

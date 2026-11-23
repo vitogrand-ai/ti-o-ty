@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "test:coverage": "bun test --coverage",
-    "test:integration": "RUN_DB_TESTS=1 bun test --preload ./src/test/setup-db.ts ./src/routes/crud.itest.ts",
+    "test:integration": "RUN_DB_TESTS=1 bun test --preload ./src/test/setup-db.ts ./src/routes/crud.itest.ts ./src/routes/customerCare.itest.ts ./src/routes/revision9.itest.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",

@@ -1,3 +1,4 @@
+import { dealItemLabel } from "./DealFiles";
 /**
  * «Светофор» цеха (доработка 6, пп. 13-14).
  *
@@ -92,6 +93,33 @@ export function WorkshopPanel({
                 />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold">{item.label}</p>
+                  {(() => {
+                    const matches = deal.items?.filter(
+                      (d) =>
+                        dealItemLabel(d) === item.label ||
+                        (!dealItemLabel(d) && item.label === deal.title),
+                    );
+                    const x = matches?.length
+                      ? {
+                          selfCleaned: matches.some((d) => d.selfCleaned),
+                          repaired: matches.some((d) => d.repaired),
+                          painted: matches.some((d) => d.painted),
+                        }
+                      : null;
+                    return (
+                      x && (
+                        <p className="text-xs text-ink-900/60">
+                          {[
+                            x.selfCleaned && "Самостоятельно чистили",
+                            x.repaired && "Ранее ремонтировали",
+                            x.painted && "Ранее красили",
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      )
+                    );
+                  })()}
                   <p className="text-xs text-ink-900/45">
                     {workshopStatus(item.status).stage}
                   </p>

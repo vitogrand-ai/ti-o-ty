@@ -279,10 +279,14 @@ export function useUpdateDealAttachment() {
       attId: string;
       kind?: "BEFORE" | "AFTER" | null;
       itemLabel?: string | null;
+      publicVisible?: boolean;
     }) =>
       api.patch(`/deals/attachments/${v.attId}`, {
         ...(v.kind !== undefined ? { kind: v.kind } : {}),
         ...(v.itemLabel !== undefined ? { itemLabel: v.itemLabel } : {}),
+        ...(v.publicVisible !== undefined
+          ? { publicVisible: v.publicVisible }
+          : {}),
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["deal"] }),
   });
@@ -321,17 +325,35 @@ export async function openDealAttachment(
   // Мастерам доступен только раздел «Цех» — там свой эндпоинт файлов
   scope: "deals" | "workshop" = "deals",
 ) {
-  const blob = await api.getBlob(
-    `/${scope}/attachments/${attId}${download ? "?download=1" : ""}`,
-  );
+  // Открываем вкладку внутри пользовательского клика: иначе браузер блокирует просмотр.
+  const preview = !download ? window.open("about:blank", "_blank") : null;
+  if (preview) preview.opener = null;
+  let blob: Blob;
+  try {
+    blob = await api.getBlob(
+      `/${scope}/attachments/${attId}${download ? "?download=1" : ""}`,
+    );
+  } catch (error) {
+    preview?.close();
+    throw error;
+  }
   const url = URL.createObjectURL(blob);
-  if (download) {
+  const safePreview =
+    /^(image\/(png|jpeg|gif|webp|bmp)|video\/(mp4|webm|quicktime)|application\/pdf)$/.test(
+      blob.type,
+    );
+  if (download || !safePreview) {
+    preview?.close();
     const a = document.createElement("a");
     a.href = url;
     a.download = "";
     a.click();
   } else {
-    window.open(url, "_blank", "noopener");
+    if (preview) preview.location.href = url;
+    else {
+      URL.revokeObjectURL(url);
+      throw new Error("Разрешите открытие вкладок для просмотра файла");
+    }
   }
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
@@ -341,8 +363,10 @@ export function useAttachmentBlob(
   attId: string,
   // Мастерам открыт только раздел «Цех» — там файлы отдаёт свой эндпоинт
   scope: "deals" | "workshop" = "deals",
+  enabled = true,
 ) {
   return useQuery({
+    enabled,
     queryKey: ["attachment-blob", scope, attId],
     queryFn: () => api.getBlob(`/${scope}/attachments/${attId}`),
     staleTime: Number.POSITIVE_INFINITY,
@@ -781,7 +805,7 @@ export const useNotifications = () =>
     queryKey: ["notifications"],
     queryFn: () =>
       api.get<NotificationsData>("/notifications", { silentAuth: true }),
-    refetchInterval: 60_000,
+    refetchInterval: 10_000,
   });
 
 // ─────────────── Диалоги ───────────────
@@ -991,10 +1015,13 @@ export function useSaveSetting() {
 
 // ───────────────────────────── Партнёры ─────────────────────────────
 
-export const usePartners = (kind?: "COLLAB" | "WORKSHOP") =>
+export const usePartners = (
+  kind?: "COLLAB" | "WORKSHOP",
+  period: { from?: string; to?: string } = {},
+) =>
   useQuery({
-    queryKey: ["partners", kind ?? "all"],
-    queryFn: () => api.get<Partner[]>(`/partners${qs({ kind })}`),
+    queryKey: ["partners", kind ?? "all", period],
+    queryFn: () => api.get<Partner[]>(`/partners${qs({ kind, ...period })}`),
   });
 
 export function useSavePartner() {
@@ -1051,9 +1078,13 @@ export function useJoinLoyalty() {
 export function useRedeemLoyalty() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { dealId: string; amount: number }) =>
-      api.post<{ redeemed: number }>("/loyalty/redeem", v),
-    onSuccess: () => {
+    mutationFn: (v: {
+      dealId: string;
+      amount: number;
+      cleaningBase?: number;
+    }) => api.post<{ redeemed: number }>("/loyalty/redeem", v),
+    onSuccess: (_, v) => {
+      qc.invalidateQueries({ queryKey: ["deal", v.dealId] });
       qc.invalidateQueries({ queryKey: ["loyalty"] });
       qc.invalidateQueries({ queryKey: ["deals"] });
       qc.invalidateQueries({ queryKey: ["analytics"] });

@@ -28,7 +28,10 @@ export interface ChannelConnector {
   /** Заданы ли ключи канала */
   isConfigured: () => boolean;
   /** Отправка исходящего (если канал её поддерживает) */
-  send?: (externalId: string, text: string) => Promise<void>;
+  send?: (
+    externalId: string,
+    text: string,
+  ) => Promise<void | { externalId?: string }>;
   /** Как канал принимает входящие — показываем в настройках */
   intake: "poll" | "webhook" | "none";
 }

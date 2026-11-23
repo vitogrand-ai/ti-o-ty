@@ -125,6 +125,9 @@ export function AlbumsPage() {
     queryKey: ["albums"],
     queryFn: () => api.get<Album[]>("/revision8/albums"),
   });
+  const [view, setView] = useState<"gallery" | "albums" | "tags" | "add">(
+    "gallery",
+  );
   const [selected, setSelected] = useState("");
   const [title, setTitle] = useState("");
   const [tag, setTag] = useState("");
@@ -139,6 +142,7 @@ export function AlbumsPage() {
     onSuccess: (a) => {
       setTitle("");
       setSelected(a.id);
+      setView("add");
       void refresh();
     },
     onError: report,
@@ -199,7 +203,11 @@ export function AlbumsPage() {
       setBusy(false);
     }
   }
-  const photos = (album?.photos ?? [])
+  const photos = (
+    view === "gallery" || view === "tags"
+      ? (query.data ?? []).flatMap((a) => a.photos)
+      : (album?.photos ?? [])
+  )
     .filter(
       (p) =>
         !tag ||
@@ -221,8 +229,52 @@ export function AlbumsPage() {
         title="Альбомы"
         subtitle="Фотографии по изделиям, пары «До/После» и ссылки для клиентов"
       />
+      <nav aria-label="Разделы галереи" className="mb-4 flex flex-wrap gap-2">
+        {(
+          [
+            ["gallery", "Галерея"],
+            ["add", "Добавить"],
+            ["albums", "Альбомы"],
+            ["tags", "Теги"],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            className={view === key ? "btn-primary" : "btn-outline"}
+            onClick={() => setView(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      {view === "tags" && (
+        <div className="mb-4 flex flex-wrap gap-2">
+          {[
+            ...new Set(
+              (query.data ?? []).flatMap((a) =>
+                a.photos.flatMap((p) => p.tags),
+              ),
+            ),
+          ]
+            .sort()
+            .map((t) => (
+              <button
+                key={t}
+                className={tag === t ? "btn-primary" : "btn-outline"}
+                onClick={() => setTag(tag === t ? "" : t)}
+              >
+                #{t}
+              </button>
+            ))}
+        </div>
+      )}
       <form
-        className="mb-4 flex flex-wrap gap-2"
+        className={
+          view === "add" || view === "albums"
+            ? "mb-4 flex flex-wrap gap-2"
+            : "hidden"
+        }
         onSubmit={(e) => {
           e.preventDefault();
           create.mutate();
@@ -261,7 +313,13 @@ export function AlbumsPage() {
       )}
       {album && (
         <div className="card p-5">
-          <div className="flex flex-wrap gap-3">
+          <div
+            className={
+              view === "add" || view === "albums"
+                ? "flex flex-wrap gap-3"
+                : "hidden"
+            }
+          >
             <label className="label">
               Альбом
               <select
@@ -298,7 +356,11 @@ export function AlbumsPage() {
               </button>
             )}
           </div>
-          <div className="my-5 border-y border-sand-200 py-4">
+          <div
+            className={
+              view === "add" ? "my-5 border-y border-sand-200 py-4" : "hidden"
+            }
+          >
             <p className="mb-3 text-sm text-ink-900/70">
               Для пары «До/После» укажите одну группу изделия при обеих
               загрузках.

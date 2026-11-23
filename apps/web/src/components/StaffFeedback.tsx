@@ -10,6 +10,8 @@ type Feedback = {
   kind: string;
   implemented: boolean;
   createdAt: string;
+  user?: { name: string };
+  authorName?: string | null;
 };
 export function StaffFeedback({ userId }: { userId?: string }) {
   const qc = useQueryClient();
@@ -102,6 +104,7 @@ export function StaffFeedback({ userId }: { userId?: string }) {
             />
             <span>
               <span className="text-xs text-ink-900/60">
+                {f.authorName ?? f.user?.name ?? "Сотрудник"} ·{" "}
                 {f.kind === "QUESTION" ? "Вопрос" : "Предложение"} ·{" "}
                 {f.implemented ? "Реализовано" : "На рассмотрении"}
               </span>

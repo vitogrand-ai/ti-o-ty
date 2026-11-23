@@ -1,3 +1,5 @@
+import { syncDeliveryQueue } from "../lib/revision9";
+import { isFeatureOn } from "../lib/features";
 /**
  * Сделки — центральная сущность CRM.
  * Сумма сделки считается на сервере (@crmbase/shared: dealAmount):
@@ -7,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  needsSource,
   bulkStageInput,
   dealAmount,
   dealInput,
@@ -21,11 +24,14 @@ import {
 } from "@crmbase/shared";
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { requireAuth, requireRole, requireStaff } from "../auth";
 import { sendTelegramFiles, telegramConfigured } from "../connectors/telegram";
 import { prisma } from "../db";
 import { scheduleAfterSale } from "../lib/afterSale";
+import { scheduleCareDeal, recordCareStage } from "../lib/customerCare";
 import { parsePeriodDate } from "../lib/dates";
 import { fileResponse } from "../lib/fileServe";
 import { log } from "../lib/log";
@@ -48,15 +54,25 @@ import { writeOffForDeal } from "../lib/stock";
 
 export const deals = new Hono();
 
+function sourceConflict() {
+  return new HTTPException(409, {
+    res: Response.json(
+      { error: "Перед успехом или отказом заполните источник клиента" },
+      { status: 409 },
+    ),
+  });
+}
+
 deals.use("*", requireAuth, requireStaff);
 
 // Каталог хранения вложений сделок
 const UPLOAD_DIR = join(process.cwd(), "uploads", "deals");
-const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 МБ
+const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100 МБ, включая видео
 
 // Правка меток вложения: тип фото (BEFORE/AFTER, пусто — обычный файл)
 // и подпись изделия, к которому фото относится
 const attachmentPatch = z.object({
+  publicVisible: z.boolean().optional(),
   kind: z.enum(["BEFORE", "AFTER"]).nullable().optional(),
   itemLabel: z.string().max(200).nullable().optional(),
 });
@@ -69,6 +85,12 @@ const telegramSendInput = z.object({
 });
 
 const dealInclude = {
+  workshopAllocations: { select: { id: true } },
+  tasks: {
+    where: { done: false },
+    select: { id: true, title: true, dueDate: true, done: true },
+    take: 50,
+  },
   client: { select: { id: true, name: true, phone: true, company: true } },
   stage: true,
   pipeline: { select: { id: true, name: true } },
@@ -82,7 +104,7 @@ const dealInclude = {
           name: true,
           unit: true,
           // Категория услуги — печатается в квитанции в разделе «Услуга»
-          category: { select: { id: true, name: true } },
+          category: { select: { id: true, name: true, slug: true } },
         },
       },
     },
@@ -426,6 +448,19 @@ async function syncPayment(
 
 deals.post("/", zValidator("json", dealInput), async (c) => {
   const i = c.req.valid("json");
+  const selectedClient = await prisma.client.findUnique({
+    where: { id: i.clientId },
+    select: { mergedIntoId: true },
+  });
+  if (selectedClient?.mergedIntoId)
+    return c.json(
+      {
+        error: "Клиент объединён. Выберите основную карточку",
+        clientId: selectedClient.mergedIntoId,
+      },
+      409,
+    );
+
   const stage = await resolveStage(i.stageId || undefined);
   if (!stage) {
     return c.json(
@@ -433,6 +468,11 @@ deals.post("/", zValidator("json", dealInput), async (c) => {
       400,
     );
   }
+  if (needsSource(stage.kind, i.sourceId))
+    return c.json(
+      { error: "Перед успехом или отказом заполните источник клиента" },
+      409,
+    );
   const items = await buildItems(i.items);
   if (items === null) {
     return c.json({ error: "Позиция каталога не найдена" }, 400);
@@ -455,31 +495,44 @@ deals.post("/", zValidator("json", dealInput), async (c) => {
     : 0;
   const discount = inviteRub > 0 ? inviteRub : i.discount;
 
-  const created = await prisma.deal.create({
-    data: {
-      title: await buildTitle(i, summary),
-      clientId: i.clientId,
-      pipelineId: stage.pipelineId,
-      stageId: stage.id,
-      sourceId: i.sourceId || null,
-      ownerId: i.ownerId || null,
-      amount: dealAmount(items, discount, i.amount),
-      discount,
-      expectedCloseDate: i.expectedCloseDate ?? null,
-      notes: i.notes || null,
-      closedAt: stage.kind === "OPEN" ? null : new Date(),
-      // Заказ могли завести сразу на приёмке — тогда выручка идёт с этой минуты
-      ...(await acceptedFor(stage)),
-      items: { create: items },
-      ...orderFields(i, items[0]?.itemName),
-      // Сводка изделий из позиций перекрывает поля сделки (форма шлёт их в позициях)
-      ...(summary.itemName ? summary : {}),
-    },
-    include: dealInclude,
+  const created = await prisma.$transaction(async (tx) => {
+    const created = await tx.deal.create({
+      data: {
+        title: await buildTitle(i, summary),
+        clientId: i.clientId,
+        pipelineId: stage.pipelineId,
+        stageId: stage.id,
+        sourceId: i.sourceId || null,
+        ownerId: i.ownerId || null,
+        amount: dealAmount(items, discount, i.amount),
+        discount,
+        expectedCloseDate: i.expectedCloseDate ?? null,
+        notes: i.notes || null,
+        closedAt: stage.kind === "OPEN" ? null : new Date(),
+        // Заказ могли завести сразу на приёмке — тогда выручка идёт с этой минуты
+        ...(await acceptedFor(stage)),
+        items: { create: items },
+        ...orderFields(i, items[0]?.itemName),
+        // Сводка изделий из позиций перекрывает поля сделки (форма шлёт их в позициях)
+        ...(summary.itemName ? summary : {}),
+      },
+      include: dealInclude,
+    });
+    await recordCareStage(tx, created.id, stage.id, created.stageEnteredAt);
+    return created;
   });
   if (invite && inviteRub > 0)
     await useInviteDiscount(prisma, invite.accountId, created.id);
+  if (await isFeatureOn("delivery"))
+    await syncDeliveryQueue(created.id).catch((err) =>
+      log("error", {
+        event: "deliverySyncFailed",
+        dealId: created.id,
+        err: String(err),
+      }),
+    );
   await syncPayment(created.id, i.paid, i.paymentType);
+  await onDealStage(created.id, stage, c.get("user").name);
   // Платёж мог появиться после создания — отдаём карточку уже с ним
   const withPayment = await prisma.deal.findUnique({
     where: { id: created.id },
@@ -491,11 +544,35 @@ deals.post("/", zValidator("json", dealInput), async (c) => {
 deals.put("/:id", zValidator("json", dealInput), async (c) => {
   const id = c.req.param("id");
   const i = c.req.valid("json");
+  const selectedClient = await prisma.client.findUnique({
+    where: { id: i.clientId },
+    select: { mergedIntoId: true },
+  });
+  if (selectedClient?.mergedIntoId)
+    return c.json(
+      {
+        error: "Клиент объединён. Выберите основную карточку",
+        clientId: selectedClient.mergedIntoId,
+      },
+      409,
+    );
+
   const existing = await prisma.deal.findUnique({
     where: { id },
-    select: { id: true, stageId: true, pipelineId: true },
+    select: {
+      id: true,
+      stageId: true,
+      pipelineId: true,
+      stage: { select: { kind: true } },
+    },
   });
   if (!existing) return c.json({ error: "Сделка не найдена" }, 404);
+
+  if (needsSource(existing.stage.kind, i.sourceId))
+    return c.json(
+      { error: "У финального заказа нельзя удалить источник клиента" },
+      409,
+    );
 
   // Этап через PUT не меняем (для этого PATCH /:id/stage) — но допускаем
   // передачу текущего stageId без эффекта.
@@ -506,9 +583,28 @@ deals.put("/:id", zValidator("json", dealInput), async (c) => {
 
   const summary = itemSummary(items);
   const title = await buildTitle(i, summary);
-  const [, updated] = await prisma.$transaction([
-    prisma.dealItem.deleteMany({ where: { dealId: id } }),
-    prisma.deal.update({
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Deal" WHERE "id" = ${id} FOR UPDATE`;
+    const current = await tx.deal.findUniqueOrThrow({
+      where: { id },
+      include: { stage: true },
+    });
+    if (needsSource(current.stage.kind, i.sourceId)) throw sourceConflict();
+    const allocations = await tx.workshopAllocation.count({
+      where: { dealId: id },
+    });
+    if (
+      allocations &&
+      ((i.workshopId || null) !== current.workshopId ||
+        Number(i.contractorSum || 0) !== Number(current.contractorSum || 0) ||
+        i.ownWorkshop !== current.ownWorkshop)
+    )
+      throw new HTTPException(409, {
+        message:
+          "Заказ передавали между цехами. Меняйте цех и затраты в разделе «Цехи и затраты» карточки заказа",
+      });
+    await tx.dealItem.deleteMany({ where: { dealId: id } });
+    return tx.deal.update({
       where: { id },
       data: {
         title,
@@ -524,8 +620,16 @@ deals.put("/:id", zValidator("json", dealInput), async (c) => {
         ...(summary.itemName ? summary : {}),
       },
       include: dealInclude,
-    }),
-  ]);
+    });
+  });
+  if (await isFeatureOn("delivery"))
+    await syncDeliveryQueue(id).catch((err) =>
+      log("error", {
+        event: "deliverySyncFailed",
+        dealId: id,
+        err: String(err),
+      }),
+    );
   await syncPayment(id, i.paid, i.paymentType);
   const withPayment = await prisma.deal.findUnique({
     where: { id },
@@ -541,18 +645,73 @@ deals.patch("/:id/stage", zValidator("json", dealStageUpdate), async (c) => {
   const stage = await prisma.stage.findUnique({ where: { id: stageId } });
   if (!stage) return c.json({ error: "Этап не найден" }, 404);
 
-  const updated = await prisma.deal.update({
-    where: { id },
-    data: {
-      stageId: stage.id,
-      pipelineId: stage.pipelineId, // перенос в другую воронку — вместе с этапом
-      closedAt: stage.kind === "OPEN" ? null : new Date(),
-      ...(await acceptedPatch(id, stage)),
-      lostReason: stage.kind === "LOST" ? lostReason || null : null,
-    },
-    include: dealInclude,
-  });
+  const previous = await prisma.deal.findUnique({ where: { id } });
+  if (!previous) return c.json({ error: "Сделка не найдена" }, 404);
+  if (needsSource(stage.kind, previous.sourceId))
+    return c.json(
+      { error: "Перед успехом или отказом заполните источник клиента" },
+      409,
+    );
+  if (previous.stageId === stage.id) {
+    if (
+      stage.kind === "LOST" &&
+      lostReason !== undefined &&
+      (lostReason || null) !== previous.lostReason
+    ) {
+      return c.json(
+        serialize(
+          await prisma.deal.update({
+            where: { id, stageId: stage.id },
+            data: { lostReason: lostReason || null },
+            include: dealInclude,
+          }),
+        ),
+      );
+    }
+    return c.json(
+      serialize(
+        await prisma.deal.findUnique({ where: { id }, include: dealInclude }),
+      ),
+    );
+  }
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Deal" WHERE "id" = ${id} FOR UPDATE`;
+    const current = await tx.deal.findUniqueOrThrow({ where: { id } });
+    if (needsSource(stage.kind, current.sourceId)) throw sourceConflict();
+    if (current.stageId === stage.id)
+      return {
+        deal: await tx.deal.findUniqueOrThrow({
+          where: { id },
+          include: dealInclude,
+        }),
+        changed: false,
+      };
+    const moved = await tx.deal.update({
+      where: { id },
+      data: {
+        stageEnteredAt: new Date(),
+        stageId: stage.id,
+        pipelineId: stage.pipelineId, // перенос в другую воронку — вместе с этапом
+        closedAt: stage.kind === "OPEN" ? null : new Date(),
+        ...(await acceptedPatch(id, stage)),
+        lostReason: stage.kind === "LOST" ? lostReason || null : null,
+      },
+      include: dealInclude,
+    });
 
+    await recordCareStage(tx, moved.id, stage.id, moved.stageEnteredAt);
+    return { deal: moved, changed: true };
+  });
+  if (result.changed) await onDealStage(id, stage, c.get("user").name);
+
+  return c.json(serialize(result.deal));
+});
+
+async function onDealStage(
+  id: string,
+  stage: { id: string; name: string; kind: string; revenueStart: boolean },
+  author: string,
+) {
   // Программа лояльности: выдали заказ — начисляем кэшбэк, вернули в работу —
   // сторнируем. Операция идемпотентна (одна EARN на сделку).
   //
@@ -573,6 +732,11 @@ deals.patch("/:id/stage", zValidator("json", dealStageUpdate), async (c) => {
   // Автоматика после выдачи: отзыв и контрольный звонок. Тоже идемпотентна —
   // повторный перевод в «Выдан» задачи не задваивает.
   if (stage.kind === "WON") await scheduleAfterSale(id);
+  try {
+    await scheduleCareDeal(id);
+  } catch (err) {
+    log("error", { event: "careScheduleFailed", dealId: id, err: String(err) });
+  }
 
   // ─── Доработка 7 ───
   // Каждый вызов сам проверяет свой флаг и при выключенном модуле ничего не
@@ -589,7 +753,7 @@ deals.patch("/:id/stage", zValidator("json", dealStageUpdate), async (c) => {
     });
     // Списание расходников по нормам — один раз на заказ, при выдаче
     if (stage.kind === "WON") {
-      await writeOffForDeal(id, c.get("user").name);
+      await writeOffForDeal(id, author);
       await sendOrderCard(id);
     }
   } catch (err) {
@@ -599,33 +763,44 @@ deals.patch("/:id/stage", zValidator("json", dealStageUpdate), async (c) => {
       err: String(err),
     });
   }
-
-  return c.json(serialize(updated));
-});
+}
 
 // Массовая смена этапа
 deals.post("/bulk-stage", zValidator("json", bulkStageInput), async (c) => {
   const { ids, stageId } = c.req.valid("json");
   const stage = await prisma.stage.findUnique({ where: { id: stageId } });
   if (!stage) return c.json({ error: "Этап не найден" }, 404);
-  const result = await prisma.deal.updateMany({
-    where: { id: { in: ids } },
-    data: {
-      stageId: stage.id,
-      pipelineId: stage.pipelineId,
-      closedAt: stage.kind === "OPEN" ? null : new Date(),
-      ...(stage.kind !== "LOST" ? { lostReason: null } : {}),
-    },
-  });
-  // Момент приёмки ставим только тем, у кого его ещё нет
   const accepted = await acceptedFor(stage);
-  if (accepted.acceptedAt) {
-    await prisma.deal.updateMany({
-      where: { id: { in: ids }, acceptedAt: null },
-      data: accepted,
+  const changed = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Deal" WHERE "id" IN (${Prisma.join(ids)}) ORDER BY "id" FOR UPDATE`;
+    const selected = await tx.deal.findMany({ where: { id: { in: ids } } });
+    if (selected.some((d) => needsSource(stage.kind, d.sourceId)))
+      throw sourceConflict();
+    const changed = selected
+      .filter((d) => d.stageId !== stage.id)
+      .map((d) => d.id);
+    const enteredAt = new Date();
+    await tx.deal.updateMany({
+      where: { id: { in: changed } },
+      data: {
+        stageEnteredAt: enteredAt,
+        stageId: stage.id,
+        pipelineId: stage.pipelineId,
+        closedAt: stage.kind === "OPEN" ? null : enteredAt,
+        ...(stage.kind !== "LOST" ? { lostReason: null } : {}),
+      },
     });
-  }
-  return c.json({ updated: result.count });
+    if (accepted.acceptedAt)
+      await tx.deal.updateMany({
+        where: { id: { in: changed }, acceptedAt: null },
+        data: accepted,
+      });
+    for (const id of changed)
+      await recordCareStage(tx, id, stage.id, enteredAt);
+    return changed;
+  });
+  for (const id of changed) await onDealStage(id, stage, c.get("user").name);
+  return c.json({ updated: changed.length });
 });
 
 // ─────────────── Публичная ссылка на заказ (клиенту) ───────────────
@@ -762,7 +937,7 @@ deals.post("/:id/attachments", async (c) => {
       : "";
   if (!(file instanceof File)) return c.json({ error: "Файл не передан" }, 400);
   if (file.size > MAX_FILE_SIZE)
-    return c.json({ error: "Файл больше 25 МБ" }, 400);
+    return c.json({ error: "Файл больше 100 МБ" }, 400);
 
   const dir = join(UPLOAD_DIR, dealId);
   await mkdir(dir, { recursive: true });
@@ -791,14 +966,44 @@ deals.patch(
   zValidator("json", attachmentPatch),
   async (c) => {
     const patch = c.req.valid("json");
-    const updated = await prisma.dealAttachment.update({
+    const att = await prisma.dealAttachment.findUnique({
       where: { id: c.req.param("attId") },
-      data: {
-        ...(patch.kind !== undefined ? { kind: patch.kind || null } : {}),
-        ...(patch.itemLabel !== undefined
-          ? { itemLabel: patch.itemLabel?.trim() || null }
-          : {}),
-      },
+    });
+    if (!att) return c.json({ error: "Файл не найден" }, 404);
+    const kind = patch.kind !== undefined ? patch.kind : att.kind;
+    if (
+      patch.publicVisible &&
+      (!kind ||
+        !["BEFORE", "AFTER"].includes(kind) ||
+        !["image/jpeg", "image/png", "image/webp", "image/gif"].includes(
+          att.mime,
+        ))
+    )
+      return c.json(
+        { error: "Клиенту можно показать только растровое фото до или после" },
+        400,
+      );
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Deal" WHERE "id" = ${att.dealId} FOR UPDATE`;
+      if (patch.publicVisible)
+        await tx.dealAttachment.updateMany({
+          where: { dealId: att.dealId, kind, id: { not: att.id } },
+          data: { publicVisible: false },
+        });
+      return tx.dealAttachment.update({
+        where: { id: c.req.param("attId") },
+        data: {
+          ...(patch.kind !== undefined
+            ? { kind: patch.kind || null, publicVisible: false }
+            : {}),
+          ...(patch.publicVisible !== undefined
+            ? { publicVisible: patch.publicVisible }
+            : {}),
+          ...(patch.itemLabel !== undefined
+            ? { itemLabel: patch.itemLabel?.trim() || null }
+            : {}),
+        },
+      });
     });
     return c.json(serialize(updated));
   },

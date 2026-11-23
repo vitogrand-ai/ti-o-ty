@@ -296,7 +296,22 @@ export function DealsPage() {
                   <td className="px-4 py-3 font-mono text-xs text-ink-900/40">
                     {d.number}
                   </td>
-                  <td className="px-4 py-3 font-medium">{d.title}</td>
+                  <td className="px-4 py-3 font-medium">
+                    {d.title}
+                    {d.tasks?.some(
+                      (t) =>
+                        !t.done &&
+                        t.dueDate &&
+                        new Date(t.dueDate) <= new Date(),
+                    ) && (
+                      <span
+                        className="ml-2 text-amber-600"
+                        title="Наступил срок задачи"
+                      >
+                        ●
+                      </span>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-ink-900/60">
                     {d.client?.name}
                   </td>

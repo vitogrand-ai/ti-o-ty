@@ -30,6 +30,7 @@ import {
 } from "./afterSaleText";
 import { log } from "./log";
 import { readCompany } from "./settings";
+import { readCareSettings } from "./customerCare";
 
 /** Полдень через N дней от сегодняшнего дня. */
 function inDays(days: number): Date {
@@ -93,7 +94,9 @@ export async function scheduleAfterSale(dealId: string): Promise<number> {
     let created = 0;
 
     // 1. Отзыв — только если менеджер отметил «взять отзыв» в заказе.
-    if (deal.askReview) {
+    const care = await readCareSettings();
+    if (care.enabled) return 0;
+    if (deal.askReview && !care.enabled) {
       const added = await ensureTask({
         title: reviewTaskTitle(deal.number, client),
         dealId: deal.id,

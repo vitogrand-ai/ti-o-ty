@@ -147,8 +147,9 @@ function DashboardContent() {
             Отказы исключены. Дата создания заказа может быть раньше периода.
           </p>
           <p>
-            Сумма заявок — заказы, созданные за выбранный период, во всех
-            колонках, кроме «Неквала».
+            Сумма заявок — заказы, достигшие оценки работ за выбранный период.
+            Для старых карточек без даты оценки используется дата создания. До
+            оценки обращение не входит в сумму заявок.
           </p>
           <p>
             Выручка может превышать сумму заявок: в работу могли принять заказы
@@ -211,13 +212,11 @@ function DashboardContent() {
 
       {/* Вторая строка: объём, потери и база */}
       <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {/* Сумма заявок — весь канбан за период, кроме «Неквала»
-            (14.09.2026). Перенос карточки по рабочим этапам её не меняет:
-            заявка была и осталась, меняется только её судьба. */}
+        {/* Заявки учитываются с первого достижения оценки работ. */}
         <StatCard
           label="Сумма заявок"
           value={money(s?.leadsAmount ?? 0)}
-          hint={`все колонки, кроме неквала · ${num(s?.leadsCount ?? 0)} заказов`}
+          hint={`с этапа «Оценка работ» · ${num(s?.leadsCount ?? 0)} заказов`}
         />
         <StatCard
           label="Упущенная выручка"
@@ -285,45 +284,59 @@ function DashboardContent() {
       {/* Заявки за период — сколько сделок и на какие суммы (п.5) */}
       <div className="card mt-6 p-5">
         <h2 className="text-lg font-semibold">Заявки за период</h2>
+        {s?.assessmentConfigured === false && (
+          <p role="status" className="mt-2 text-sm text-amber-800">
+            Этап оценки не найден. Выберите этап оценки в настройках заботы о
+            клиенте.
+          </p>
+        )}
         <p className="mt-0.5 text-sm text-ink-900/40">
-          Сделки по воронке заказов — количество и суммы
+          Заявки с оценки работ. Маржинальная прибыль: выручка минус затраты
+          цехов.{" "}
+          {s?.requests?.legacyCount
+            ? `Без исторической даты оценки: ${s.requests.legacyCount}. Для них период задан датой создания.`
+            : ""}
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <div className="rounded-xl border border-sand-200 px-4 py-3">
-            <p className="text-sm text-ink-900/55">Всего заявок</p>
+            <p className="text-sm text-ink-900/55">
+              Заявки / маржинальная прибыль
+            </p>
             <p className="mt-1 font-display text-2xl font-semibold">
-              {num(s?.dealsTotal ?? 0)}
+              {num(s?.leadsCount ?? 0)} / {money(s?.marginalProfit ?? 0)}
             </p>
             <p className="text-xs text-ink-900/40">
-              {money(s?.dealsAmount ?? 0)}
+              {money(s?.leadsAmount ?? 0)}
             </p>
           </div>
           <div className="rounded-xl border border-sand-200 px-4 py-3">
             <p className="text-sm text-ink-900/55">Выиграно</p>
             <p className="mt-1 font-display text-2xl font-semibold text-emerald-600">
-              {num(s?.dealsWon ?? 0)}
+              {num(s?.requests?.WON.count ?? 0)}
             </p>
             {/* Сумма — это выручка с приёмки, а не сумма выигранных сделок:
                 подписываем явно, иначе читается как противоречие счётчику */}
             <p className="text-xs text-ink-900/40">
-              выручка {money(s?.wonAmount ?? 0)}
+              сумма {money(s?.requests?.WON.amount ?? 0)}
             </p>
           </div>
           <div className="rounded-xl border border-sand-200 px-4 py-3">
             <p className="text-sm text-ink-900/55">Проиграно</p>
             <p className="mt-1 font-display text-2xl font-semibold text-rose-600">
-              {num(s?.dealsLost ?? 0)}
+              {num(s?.requests?.LOST.count ?? 0)}
             </p>
             <p className="text-xs text-ink-900/40">
-              упущено {money(s?.lostAmount ?? 0)}
+              упущено {money(s?.requests?.LOST.amount ?? 0)}
             </p>
           </div>
           <div className="rounded-xl border border-sand-200 px-4 py-3">
             <p className="text-sm text-ink-900/55">В работе</p>
             <p className="mt-1 font-display text-2xl font-semibold">
-              {num(s?.dealsOpen ?? 0)}
+              {num(s?.requests?.OPEN.count ?? 0)}
             </p>
-            <p className="text-xs text-ink-900/40">новые + в работе</p>
+            <p className="text-xs text-ink-900/40">
+              прошли оценку и не закрыты
+            </p>
           </div>
         </div>
       </div>

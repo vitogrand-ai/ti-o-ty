@@ -8,6 +8,8 @@
  */
 import {
   CHANNEL_LABELS,
+  needsSource,
+  hasCarePlaceholders,
   type ChannelType,
   inboxLeadInput,
   inboxLinkInput,
@@ -21,6 +23,7 @@ import {
 import { zValidator } from "@hono/zod-validator";
 import type { Context } from "hono";
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { type AuthUser, requireAuth, requireStaff } from "../auth";
 import { CONNECTORS, channelsStatus } from "../connectors";
 import { handleAvitoWebhook } from "../connectors/avito";
@@ -29,6 +32,10 @@ import { handleTelegramWebhook } from "../connectors/telegram";
 import { handleWazzupWebhook } from "../connectors/wazzup";
 import { prisma } from "../db";
 import { scoreDialog } from "../lib/dialogQuality";
+import {
+  readCareSettings,
+  scheduleCareConversation,
+} from "../lib/customerCare";
 import { ingestIncoming } from "../lib/inbox";
 import { clampDeadDays, deadConversationWhere } from "../lib/inboxRules";
 import { log } from "../lib/log";
@@ -286,7 +293,33 @@ inbox.get("/conversations", async (c) => {
     },
     take: 500,
   });
-  return c.json(serialize(data));
+  const due = await prisma.task.findMany({
+    where: {
+      done: false,
+      dueDate: { lte: new Date() },
+      OR: [
+        { conversationId: { in: data.map((d) => d.id) } },
+        {
+          clientId: {
+            in: data.flatMap((d) => (d.clientId ? [d.clientId] : [])),
+          },
+        },
+      ],
+    },
+    select: { conversationId: true, clientId: true },
+  });
+  return c.json(
+    serialize(
+      data.map((d) => ({
+        ...d,
+        careDue: due.some(
+          (t) =>
+            t.conversationId === d.id ||
+            (!!d.clientId && t.clientId === d.clientId),
+        ),
+      })),
+    ),
+  );
 });
 
 /** Переписка одного диалога + автооценка качества обработки */
@@ -320,25 +353,67 @@ inbox.post(
     const convo = await prisma.conversation.findUnique({ where: { id } });
     if (!convo) return c.json({ error: "Диалог не найден" }, 404);
 
-    const updated = await prisma.conversation.update({
-      where: { id },
-      data: {
-        ...(v.kind !== undefined ? { kind: v.kind } : {}),
-        ...(v.leadStatus !== undefined ? { leadStatus: v.leadStatus } : {}),
-        // null/число — задаём, undefined — не трогаем
-        ...(v.expectedAmount !== undefined
-          ? { expectedAmount: v.expectedAmount }
-          : {}),
-        ...(v.lostReason !== undefined
-          ? { lostReason: v.lostReason || null }
-          : {}),
-        ...(v.sourceId !== undefined ? { sourceId: v.sourceId || null } : {}),
-      },
-      include: {
-        client: { select: { id: true, name: true, phone: true } },
-        source: { select: { id: true, name: true, color: true } },
-      },
+    const targetKind = v.kind ?? convo.kind;
+    if (
+      ["LEAD", "CLIENT", "OTHER"].includes(targetKind) &&
+      needsSource(
+        v.leadStatus ?? convo.leadStatus,
+        v.sourceId !== undefined ? v.sourceId : convo.sourceId,
+      )
+    )
+      return c.json(
+        { error: "Перед успехом или отказом заполните источник клиента" },
+        409,
+      );
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Conversation" WHERE "id" = ${id} FOR UPDATE`;
+      const current = await tx.conversation.findUniqueOrThrow({
+        where: { id },
+      });
+      if (
+        ["LEAD", "CLIENT", "OTHER"].includes(v.kind ?? current.kind) &&
+        needsSource(
+          v.leadStatus ?? current.leadStatus,
+          v.sourceId !== undefined ? v.sourceId : current.sourceId,
+        )
+      )
+        throw new HTTPException(409, {
+          res: Response.json(
+            { error: "Перед успехом или отказом заполните источник клиента" },
+            { status: 409 },
+          ),
+        });
+      return tx.conversation.update({
+        where: { id },
+        data: {
+          ...(v.kind !== undefined ? { kind: v.kind } : {}),
+          ...(v.leadStatus !== undefined ? { leadStatus: v.leadStatus } : {}),
+          // null/число — задаём, undefined — не трогаем
+          ...(v.expectedAmount !== undefined
+            ? { expectedAmount: v.expectedAmount }
+            : {}),
+          ...(v.lostReason !== undefined
+            ? { lostReason: v.lostReason || null }
+            : {}),
+          ...(v.sourceId !== undefined ? { sourceId: v.sourceId || null } : {}),
+        },
+        include: {
+          client: { select: { id: true, name: true, phone: true } },
+          source: { select: { id: true, name: true, color: true } },
+        },
+      });
     });
+    if (
+      updated.leadStatus !== convo.leadStatus ||
+      updated.lostReason !== convo.lostReason ||
+      updated.kind !== convo.kind
+    ) {
+      try {
+        await scheduleCareConversation(id);
+      } catch (err) {
+        log("error", { event: "careConversationFailed", err: String(err) });
+      }
+    }
     return c.json(serialize(updated));
   },
 );
@@ -463,13 +538,38 @@ inbox.post(
   zValidator("json", inboxSnoozeInput),
   async (c) => {
     const i = c.req.valid("json");
-    const updated = await prisma.conversation.update({
-      where: { id: c.req.param("id") },
-      data: {
-        snoozeUntil: i.snoozeUntil,
-        snoozeNote: i.snoozeUntil ? i.snoozeNote || null : null,
-      },
-      select: { id: true, snoozeUntil: true, snoozeNote: true },
+    const id = c.req.param("id");
+    const cfg = await readCareSettings();
+    const updated = await prisma.$transaction(async (tx) => {
+      const convo = await tx.conversation.update({
+        where: { id },
+        data: {
+          snoozeUntil: i.snoozeUntil,
+          snoozeNote: i.snoozeUntil ? i.snoozeNote || null : null,
+        },
+      });
+      await tx.task.updateMany({
+        where: { careKey: `snooze:${id}` },
+        data: { done: true },
+      });
+      if (i.snoozeUntil)
+        await tx.task.upsert({
+          where: { careKey: `snooze:${id}` },
+          create: {
+            careKey: `snooze:${id}`,
+            conversationId: id,
+            clientId: convo.clientId,
+            assigneeId: cfg.administratorId || null,
+            title: `Связаться: ${i.snoozeNote || "клиент попросил напомнить"}`,
+            dueDate: i.snoozeUntil,
+          },
+          update: {
+            done: false,
+            title: `Связаться: ${i.snoozeNote || "клиент попросил напомнить"}`,
+            dueDate: i.snoozeUntil,
+          },
+        });
+      return convo;
     });
     return c.json(serialize(updated));
   },
@@ -507,12 +607,21 @@ inbox.post(
   async (c) => {
     const id = c.req.param("id");
     const { text } = c.req.valid("json");
+    if (hasCarePlaceholders(text))
+      return c.json(
+        {
+          error:
+            "Заполните все поля в квадратных и фигурных скобках перед отправкой",
+        },
+        400,
+      );
     const user = c.get("user") as AuthUser | undefined;
     const convo = await prisma.conversation.findUnique({ where: { id } });
     if (!convo) return c.json({ error: "Диалог не найден" }, 404);
 
     const connector = CONNECTORS[convo.channel];
     let delivered = false;
+    let externalId: string | undefined;
     let note: string | undefined;
 
     if (!connector?.send) {
@@ -521,7 +630,8 @@ inbox.post(
       note = `Канал «${CHANNEL_LABELS[convo.channel]}» не подключён — заполните ключи в настройках.`;
     } else {
       try {
-        await connector.send(convo.externalId, text);
+        const receipt = await connector.send(convo.externalId, text);
+        externalId = receipt?.externalId;
         delivered = true;
       } catch (err) {
         note = `Не удалось отправить: ${err instanceof Error ? err.message : String(err)}`;
@@ -533,14 +643,26 @@ inbox.post(
       }
     }
 
-    const msg = await prisma.message.create({
-      data: {
-        conversationId: id,
-        direction: "OUT",
-        text,
-        author: user?.name ?? null,
-      },
-    });
+    const messageData = {
+      conversationId: id,
+      direction: "OUT" as const,
+      text,
+      author: user?.name ?? null,
+      deliveryState: delivered ? "SENT" : "FAILED",
+      externalId,
+    };
+    const msg = externalId
+      ? await prisma.message.upsert({
+          where: {
+            conversationId_externalId: { conversationId: id, externalId },
+          },
+          create: messageData,
+          update: {
+            author: messageData.author,
+            deliveryState: messageData.deliveryState,
+          },
+        })
+      : await prisma.message.create({ data: messageData });
     await prisma.conversation.update({
       where: { id },
       data: {

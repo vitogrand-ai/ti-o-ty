@@ -70,6 +70,8 @@ export interface Product {
 }
 
 export interface Client {
+  mergedIntoId?: string | null;
+  isVip?: boolean;
   id: string;
   name: string;
   phone: string | null;
@@ -102,6 +104,7 @@ export interface Client {
 }
 
 export interface Attachment {
+  publicVisible?: boolean;
   id: string;
   name: string;
   mime: string;
@@ -130,7 +133,7 @@ export interface DealItem {
     id: string;
     name: string;
     unit: string | null;
-    category?: { id: string; name: string } | null;
+    category?: { id: string; name: string; slug?: string } | null;
   };
   /** Примечание к позиции */
   note?: string | null;
@@ -139,12 +142,13 @@ export interface DealItem {
 export interface Payment {
   id: string;
   amount: number;
-  method: PaymentMethod;
+  method: PaymentMethod | "BONUS";
   note: string | null;
   paidAt: string;
 }
 
 export interface Deal {
+  workshopAllocations?: { id: string }[];
   paymentQrPayload?: string | null;
   id: string;
   number: number;
@@ -329,6 +333,7 @@ export interface MessageAttachment {
 }
 
 export interface Message {
+  deliveryState?: "SENT" | "FAILED" | null;
   id: string;
   direction: "IN" | "OUT";
   text: string;
@@ -366,6 +371,7 @@ export interface ChannelInfo {
 }
 
 export interface Conversation {
+  careDue?: boolean;
   id: string;
   channel: ChannelType;
   externalId: string;
@@ -393,6 +399,14 @@ export interface Conversation {
 }
 
 export interface Summary {
+  marginalProfit: number;
+  assessmentConfigured: boolean;
+  requests: {
+    OPEN: { count: number; amount: number };
+    WON: { count: number; amount: number };
+    LOST: { count: number; amount: number };
+    legacyCount: number;
+  };
   dealsTotal: number;
   dealsOpen: number;
   dealsWon: number;
@@ -618,6 +632,9 @@ export interface WorkshopDeal {
     isWorkshop: boolean;
   };
   items: {
+    selfCleaned: boolean;
+    repaired: boolean;
+    painted: boolean;
     id: string;
     itemName: string | null;
     itemBrand: string | null;
@@ -685,6 +702,8 @@ export interface SearchResults {
 
 /** Партнёр: коллаборация по обмену клиентами или цех-подрядчик */
 export interface Partner {
+  workshopCost?: number;
+  periodOrders?: number;
   id: string;
   name: string;
   kind: "COLLAB" | "WORKSHOP";

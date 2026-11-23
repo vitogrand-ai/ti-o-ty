@@ -104,7 +104,10 @@ export async function autoLeadFromConversation(
     let clientId = convo.clientId;
     if (!clientId && phoneNorm) {
       const found = await prisma.client.findFirst({
-        where: { phoneNorm },
+        where: {
+          mergedIntoId: null,
+          OR: [{ phoneNorm }, { phoneAliases: { has: phoneNorm } }],
+        },
         select: { id: true },
       });
       clientId = found?.id ?? null;
@@ -166,17 +169,23 @@ export async function autoLeadFromConversation(
       firstText.trim().slice(0, 60) ||
       `Заявка из «${CHANNEL_LABELS[convo.channel] ?? convo.channel}»`;
 
-    const deal = await prisma.deal.create({
-      data: {
-        title,
-        clientId,
-        pipelineId: stage.pipelineId,
-        stageId: stage.id,
-        sourceId,
-        amount: 0,
-        notes: firstText.slice(0, 1000) || null,
-      },
-      select: { id: true },
+    const { recordCareStage } = await import("./customerCare");
+    const targetClientId = clientId;
+    const deal = await prisma.$transaction(async (tx) => {
+      const created = await tx.deal.create({
+        data: {
+          title,
+          clientId: targetClientId,
+          pipelineId: stage.pipelineId,
+          stageId: stage.id,
+          sourceId,
+          amount: 0,
+          notes: null, // Первое сообщение хранится в диалоге, а не в заметке заказа.
+        },
+        select: { id: true, stageEnteredAt: true },
+      });
+      await recordCareStage(tx, created.id, stage.id, created.stageEnteredAt);
+      return created;
     });
 
     log("info", {

@@ -19,6 +19,8 @@ import { clientOrderStep } from "./revision8";
 
 /** Данные заказа в том виде, в каком они уходят на страницу. */
 export interface OrderPageData {
+  photos?: { id: string; kind: string | null }[];
+  loyaltyExpiry?: { remaining: number; expiresAt: Date | null }[];
   cashback?: number;
   cashbackAwarded?: boolean;
   loyaltyBalance?: number;
@@ -203,6 +205,8 @@ export function orderPageBody(
     <p class="cap sp">Программа лояльности</p>
     <p>${kind === "LOST" ? "Заказ закрыт без начисления бонусов" : `${d.cashbackAwarded ? "Начислено" : "После выдачи начислим"}: <b>${Math.max(0, d.cashback ?? cashbackFor(d.amount))} бонусов</b>. 1 бонус = 1 ₽.`}</p>
     ${d.loyaltyBalance !== undefined ? `<p>Баланс: ${Math.max(0, d.loyaltyBalance)} бонусов.</p>` : ""}
+    ${(d.loyaltyExpiry ?? []).map((b) => `<p>Действует до ${b.expiresAt ? esc(day(b.expiresAt)) : "уточнения"}: ${b.remaining} бонусов.</p>`).join("")}
+    ${(d.photos ?? []).length ? `<p class="cap sp">Фото результата</p><div style="display:flex;gap:12px;flex-wrap:wrap">${(d.photos ?? []).map((p) => `<figure style="margin:0;max-width:45%"><figcaption>${p.kind === "BEFORE" ? "До" : "После"}</figcaption><img style="max-width:100%;border-radius:12px" src="/api/order/${encodeURIComponent(token)}/photos/${encodeURIComponent(p.id)}" alt="${p.kind === "BEFORE" ? "До работ" : "После работ"}"></figure>`).join("")}</div>` : ""}
     <p class="cap sp">Сроки</p>
     ${readyHtml}
     ${issueHtml}

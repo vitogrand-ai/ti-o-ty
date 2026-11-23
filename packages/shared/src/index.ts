@@ -819,10 +819,18 @@ export const taskUpdate = z.object({
 
 // ───────────────────────────── Оплаты ─────────────────────────────
 
-export const PAYMENT_METHODS = ["CASH", "CARD", "TRANSFER", "INVOICE"] as const;
+export const PAYMENT_METHODS = [
+  "CASH",
+  "CARD",
+  "TRANSFER",
+  "INVOICE",
+  "QR",
+] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
-export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod | "BONUS", string> = {
+  BONUS: "Бонусы",
+  QR: "QR / СБП",
   CASH: "Наличные",
   CARD: "Карта",
   TRANSFER: "Перевод",
@@ -1240,6 +1248,10 @@ export const loyaltySettings = z.object({
     .default({ TITAN: 50000 }),
   /** Какую долю заказа можно закрыть бонусами, % */
   redeemCapPct: z.number().min(0).max(100).default(50),
+  cleaningCategoryIds: z.array(z.string().min(1)).max(100).default([]),
+  cleaningDiscountRule: z
+    .enum(["PROPORTIONAL", "CLEAN_FIRST", "MANUAL"])
+    .default("MANUAL"),
   /** Срок жизни начисленных бонусов, дней (полгода по требованию клиента) */
   ttlDays: z.number().int().min(1).default(180),
   /** Приветственные баллы по умолчанию и срок их жизни */
@@ -1469,6 +1481,7 @@ export type LoyaltyReferralInput = z.infer<typeof loyaltyReferralInput>;
 export const loyaltyRedeemInput = z.object({
   dealId: z.string().min(1, "Выберите заказ"),
   amount: z.coerce.number().int().positive("Сумма списания больше нуля"),
+  cleaningBase: z.number().finite().min(0).optional(),
 });
 export type LoyaltyRedeemInput = z.infer<typeof loyaltyRedeemInput>;
 
@@ -1653,3 +1666,5 @@ export function clientStageHint(
 //  Реэкспорт стоит в конце файла намеренно — модуль пользуется round2 отсюда.
 // ═══════════════════════════════════════════════════════════════════════════
 export * from "./dorabotka7";
+
+export * from "./customerCare";

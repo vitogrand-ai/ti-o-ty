@@ -126,7 +126,7 @@ export function Modal({
         aria-labelledby={titleId}
         tabIndex={-1}
         className={clsx(
-          "relative my-4 flex max-h-[calc(100vh-2rem)] w-full flex-col rounded-2xl bg-white shadow-float animate-fade-up focus:outline-none",
+          "relative my-0 flex max-h-[100dvh] min-w-0 w-full sm:my-4 sm:max-h-[calc(100dvh-2rem)] flex-col rounded-2xl bg-white shadow-float animate-fade-up focus:outline-none",
           width,
         )}
       >
@@ -149,7 +149,7 @@ export function Modal({
           «выкидывая» менеджера из карточки. Гасим всплытие на границе окна.
         */}
         <div
-          className="min-h-0 flex-1 overflow-y-auto px-6 py-5"
+          className="min-h-0 min-w-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-5"
           onSubmit={(e) => e.stopPropagation()}
         >
           {children}

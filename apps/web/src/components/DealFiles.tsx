@@ -87,7 +87,11 @@ function PhotoThumb({
   onDelete: () => void;
   scope?: "deals" | "workshop";
 }) {
-  const { data: blob } = useAttachmentBlob(a.id, scope);
+  const { data: blob } = useAttachmentBlob(
+    a.id,
+    scope,
+    !a.mime.startsWith("video/"),
+  );
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     if (!blob) return;
@@ -104,25 +108,43 @@ function PhotoThumb({
         type="button"
         className="block h-full w-full"
         title={`${a.name} · ${formatSize(a.size)} — открыть`}
-        onClick={() => openDealAttachment(a.id)}
+        onClick={() =>
+          void openDealAttachment(a.id, false, scope).catch((e) =>
+            toast(
+              e instanceof Error ? e.message : "Не удалось открыть файл",
+              "error",
+            ),
+          )
+        }
       >
         {url ? (
-          <img
-            src={url}
-            alt={a.name}
-            className="h-full w-full object-cover transition-transform duration-200 ease-out group-hover/thumb:scale-105"
-          />
+          a.mime.startsWith("video/") ? (
+            <video
+              src={url}
+              muted
+              playsInline
+              preload="metadata"
+              className="h-full w-full object-cover"
+              aria-label={a.name}
+            />
+          ) : (
+            <img
+              src={url}
+              alt={a.name}
+              className="h-full w-full object-cover transition-transform duration-200 ease-out group-hover/thumb:scale-105"
+            />
+          )
         ) : (
           <span
             className="flex h-full w-full items-center justify-center text-xl opacity-40"
             aria-hidden="true"
           >
-            🖼
+            {a.mime.startsWith("video/") ? "Видео" : "Фото"}
           </span>
         )}
       </button>
       {/* Управление поверх фото — видно при наведении или фокусе */}
-      <div className="pointer-events-none absolute inset-0 flex flex-col justify-between opacity-0 transition-opacity duration-150 ease-out group-focus-within/thumb:opacity-100 group-hover/thumb:opacity-100">
+      <div className="pointer-events-none absolute inset-0 flex flex-col justify-between opacity-100 transition-opacity sm:opacity-0 duration-150 ease-out group-focus-within/thumb:opacity-100 group-hover/thumb:opacity-100">
         <div className="flex justify-between p-1">
           <button
             type="button"
@@ -177,7 +199,9 @@ export function PhotoStrip({
   attachments: { id: string; name: string; mime: string }[];
   scope?: "deals" | "workshop";
 }) {
-  const images = attachments.filter((a) => a.mime.startsWith("image/"));
+  const images = attachments.filter(
+    (a) => a.mime.startsWith("image/") || a.mime.startsWith("video/"),
+  );
   return (
     <div className="rounded-xl border border-sand-200 bg-white/60 p-2">
       <p className="mb-1.5 text-xs font-semibold text-ink-900/55">{title}</p>
@@ -198,10 +222,14 @@ function StripThumb({
   a,
   scope,
 }: {
-  a: { id: string; name: string };
+  a: { id: string; name: string; mime: string };
   scope: "deals" | "workshop";
 }) {
-  const { data: blob } = useAttachmentBlob(a.id, scope);
+  const { data: blob } = useAttachmentBlob(
+    a.id,
+    scope,
+    !a.mime.startsWith("video/"),
+  );
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     if (!blob) return;
@@ -215,10 +243,21 @@ function StripThumb({
       type="button"
       title={`${a.name} — открыть`}
       className="h-16 w-16 overflow-hidden rounded-lg border border-sand-200 bg-sand-100 transition-transform hover:scale-105"
-      onClick={() => openDealAttachment(a.id, false, scope)}
+      onClick={() =>
+        void openDealAttachment(a.id, false, scope).catch((e) =>
+          toast(
+            e instanceof Error ? e.message : "Не удалось открыть файл",
+            "error",
+          ),
+        )
+      }
     >
-      {url && (
-        <img src={url} alt={a.name} className="h-full w-full object-cover" />
+      {a.mime.startsWith("video/") ? (
+        <span className="text-xs">Видео</span>
+      ) : (
+        url && (
+          <img src={url} alt={a.name} className="h-full w-full object-cover" />
+        )
       )}
     </button>
   );
@@ -279,7 +318,14 @@ export function DealFiles({
         type="button"
         className="min-w-0 flex-1 truncate text-left hover:text-brand-600 hover:underline"
         title="Открыть"
-        onClick={() => openDealAttachment(a.id)}
+        onClick={() =>
+          void openDealAttachment(a.id, false, "deals").catch((e) =>
+            toast(
+              e instanceof Error ? e.message : "Не удалось открыть файл",
+              "error",
+            ),
+          )
+        }
       >
         {a.name}
       </button>
@@ -305,7 +351,7 @@ export function DealFiles({
       <button
         type="button"
         aria-label={`Удалить файл ${a.name}`}
-        className="shrink-0 text-ink-900/30 opacity-0 transition-opacity hover:text-rose-600 group-hover:opacity-100"
+        className="shrink-0 text-ink-900/30 opacity-100 transition-opacity sm:opacity-0 hover:text-rose-600 group-hover:opacity-100"
         onClick={() => remove.mutate(a.id)}
       >
         ✕
@@ -315,15 +361,19 @@ export function DealFiles({
 
   /**
    * Секция «до»/«после». Строки — по количеству изделий заказа: у каждой вещи
-   * своя полка с фото и своя кнопка «+ Фото», чтобы не выбирать изделие
+   * своя полка с фото и своя кнопка «+ Фото / видео», чтобы не выбирать изделие
    * отдельным селектом. Фото без привязки (и загруженные раньше) показываем
    * отдельной строкой; привязку можно поменять прямо на миниатюре.
    */
   const photoSection = (kind: PhotoKind, label: string) => {
     const list = attachments.filter((a) => a.kind === kind);
     // Картинки — миниатюрами, не-картинки (например, PDF) — прежними строками
-    const images = list.filter((a) => a.mime.startsWith("image/"));
-    const rest = list.filter((a) => !a.mime.startsWith("image/"));
+    const images = list.filter(
+      (a) => a.mime.startsWith("image/") || a.mime.startsWith("video/"),
+    );
+    const rest = list.filter(
+      (a) => !(a.mime.startsWith("image/") || a.mime.startsWith("video/")),
+    );
 
     const byItem = new Map<string, Attachment[]>();
     for (const a of images) {
@@ -350,7 +400,7 @@ export function DealFiles({
               disabled={upload.isPending}
               onClick={() => pick(kind)}
             >
-              + Фото
+              + Фото / видео
             </button>
           )}
         </div>
@@ -377,7 +427,7 @@ export function DealFiles({
                     disabled={upload.isPending}
                     onClick={() => pick(kind, item)}
                   >
-                    + Фото
+                    + Фото / видео
                   </button>
                 </div>
                 {arr.length === 0 ? (
@@ -389,15 +439,38 @@ export function DealFiles({
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     {arr.map((a) => (
-                      <PhotoThumb
-                        key={a.id}
-                        a={a}
-                        itemLabels={itemLabels}
-                        onItemChange={(v) =>
-                          update.mutate({ attId: a.id, itemLabel: v })
-                        }
-                        onDelete={() => remove.mutate(a.id)}
-                      />
+                      <div key={a.id}>
+                        <PhotoThumb
+                          a={a}
+                          itemLabels={itemLabels}
+                          onItemChange={(v) =>
+                            update.mutate({ attId: a.id, itemLabel: v })
+                          }
+                          onDelete={() => remove.mutate(a.id)}
+                        />
+                        <button
+                          type="button"
+                          className="mt-1 max-w-24 text-xs text-brand-700 underline"
+                          disabled={
+                            update.isPending || a.mime.startsWith("video/")
+                          }
+                          title={
+                            a.mime.startsWith("video/")
+                              ? "В публичной карточке доступны только фото"
+                              : undefined
+                          }
+                          onClick={() =>
+                            update.mutate({
+                              attId: a.id,
+                              publicVisible: !a.publicVisible,
+                            })
+                          }
+                        >
+                          {a.publicVisible
+                            ? "✓ Видно клиенту"
+                            : "Показать клиенту"}
+                        </button>
+                      </div>
                     ))}
                   </div>
                 )}

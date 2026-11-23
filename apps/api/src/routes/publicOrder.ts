@@ -15,6 +15,8 @@
  * отказа сюда структурно попасть не могут. Сама вёрстка — в `lib/orderPage.ts`.
  */
 import { Prisma } from "@prisma/client";
+import { join } from "node:path";
+import { fileResponse } from "../lib/fileServe";
 import { cashbackFor } from "@crmbase/shared";
 import { Hono } from "hono";
 import { prisma } from "../db";
@@ -44,7 +46,16 @@ const NO_STORE = { "Cache-Control": "no-store" } as const;
  * поэтому новое поле заказа не окажется снаружи само собой.
  */
 const dealSelect = Prisma.validator<Prisma.DealSelect>()({
-  client: { select: { loyalty: { select: { balance: true } } } },
+  attachments: {
+    where: {
+      publicVisible: true,
+      kind: { in: ["BEFORE", "AFTER"] },
+      mime: { in: ["image/jpeg", "image/png", "image/webp", "image/gif"] },
+    },
+    select: { id: true, kind: true },
+    take: 2,
+  },
+  client: { select: { loyalty: { select: { id: true, balance: true } } } },
   id: true,
   number: true,
   amount: true,
@@ -89,6 +100,7 @@ type PublicDeal = Prisma.DealGetPayload<{ select: typeof dealSelect }>;
 function toPageData(d: PublicDeal) {
   return {
     number: d.number,
+    photos: d.attachments,
     amount: Number(d.amount),
     discount: Number(d.discount),
     deliveryCost: d.deliveryCost == null ? null : Number(d.deliveryCost),
@@ -172,6 +184,17 @@ publicOrder.get("/:token", async (c) => {
             ),
           cashbackAwarded: !!earned,
           loyaltyBalance: deal.client.loyalty?.balance ?? 0,
+          loyaltyExpiry: deal.client.loyalty
+            ? await prisma.loyaltyTxn.findMany({
+                where: {
+                  accountId: deal.client.loyalty.id,
+                  remaining: { gt: 0 },
+                  expiresAt: { gt: new Date() },
+                },
+                select: { remaining: true, expiresAt: true },
+                orderBy: { expiresAt: "asc" },
+              })
+            : [],
         },
         c.req.param("token"),
         company,
@@ -254,4 +277,29 @@ publicOrder.post("/:token/ask", async (c) => {
   });
 
   return c.json({ ok: true });
+});
+
+/** Приватные вложения не доступны через этот маршрут. Отзыв токена отзывает и доступ к фото. */
+publicOrder.get("/:token/photos/:id", async (c) => {
+  const deal = await prisma.deal.findUnique({
+    where: { publicToken: c.req.param("token") },
+    select: { id: true },
+  });
+  if (!deal) return c.text("Ссылка недействительна", 404);
+  const att = await prisma.dealAttachment.findFirst({
+    where: {
+      id: c.req.param("id"),
+      dealId: deal.id,
+      publicVisible: true,
+      kind: { in: ["BEFORE", "AFTER"] },
+      mime: { in: ["image/jpeg", "image/png", "image/webp", "image/gif"] },
+    },
+  });
+  if (!att) return c.text("Фото не найдено", 404);
+  const f = Bun.file(join(process.cwd(), "uploads", "deals", att.path));
+  if (!(await f.exists())) return c.text("Фото не найдено", 404);
+  const response = fileResponse(f, { mime: att.mime, name: "photo" });
+  response.headers.set("Cache-Control", "no-store");
+  response.headers.set("Referrer-Policy", "no-referrer");
+  return response;
 });

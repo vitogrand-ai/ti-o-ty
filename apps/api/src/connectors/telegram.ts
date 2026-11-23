@@ -134,30 +134,53 @@ export async function sendTelegram(chatId: string, text: string) {
   });
   const connId = convo?.tgBusinessConnId;
   const send = (id?: string | null) =>
-    tgCall("sendMessage", {
+    tgCall<{ message_id: number }>("sendMessage", {
       chat_id: chatId,
       text,
       ...(id ? { business_connection_id: id } : {}),
     });
 
   try {
-    await send(connId);
+    const sent = await send(connId);
+    return { externalId: String(sent.message_id) };
   } catch (err) {
     // После переподключения бота Telegram выдаёт новый id подключения, старый
-    // отвечает BUSINESS_PEER_INVALID. Берём самый свежий из пришедших сообщений.
+    // отвечает BUSINESS_PEER_INVALID. Используем только подключение того же владельца.
     if (!connId || !isBusinessPeerInvalid(err)) throw err;
-    const fresh = await prisma.conversation.findFirst({
-      where: { channel: "TELEGRAM", tgBusinessConnId: { not: null } },
-      orderBy: { lastMessageAt: "desc" },
-      select: { tgBusinessConnId: true },
+    const old = await prisma.setting.findUnique({
+      where: { key: `telegram-business:${connId}` },
     });
-    const freshId = fresh?.tgBusinessConnId;
-    if (!freshId || freshId === connId) throw err;
-    await send(freshId);
+    const ownerId = (old?.value as { ownerId?: number } | null)?.ownerId;
+    const connections = ownerId
+      ? await prisma.setting.findMany({
+          where: { key: { startsWith: "telegram-business:" } },
+          orderBy: { updatedAt: "desc" },
+        })
+      : [];
+    const fresh = connections
+      .map(
+        (x) =>
+          x.value as {
+            id: string;
+            ownerId: number;
+            enabled: boolean;
+            canReply: boolean;
+          },
+      )
+      .find(
+        (x) =>
+          x.ownerId === ownerId && x.enabled && x.canReply && x.id !== connId,
+      );
+    if (!fresh)
+      throw new Error(
+        "Telegram не разрешает ответ в этом чате. Проверьте подключение бизнес-бота, доступ к чату и наличие сообщения клиента за последние 24 часа.",
+      );
+    const receipt = await send(fresh.id);
     await prisma.conversation.updateMany({
       where: { channel: "TELEGRAM", externalId: chatId },
-      data: { tgBusinessConnId: freshId },
+      data: { tgBusinessConnId: fresh.id },
     });
+    return { externalId: String(receipt.message_id) };
   }
 }
 
@@ -355,6 +378,7 @@ interface TgUpdate {
   update_id: number;
   message?: TgMessage;
   business_message?: TgMessage;
+  edited_business_message?: TgMessage;
   business_connection?: {
     id: string;
     user?: { id: number };
@@ -368,7 +392,12 @@ interface TgUpdate {
  * Типы апдейтов. Business-апдейты по умолчанию НЕ приходят — их надо
  * перечислить явно.
  */
-const ALLOWED_UPDATES = ["message", "business_connection", "business_message"];
+const ALLOWED_UPDATES = [
+  "message",
+  "business_connection",
+  "business_message",
+  "edited_business_message",
+];
 
 /** Подключение → id владельца аккаунта, чтобы отличать его сообщения */
 const businessOwners = new Map<string, number>();
@@ -418,6 +447,26 @@ async function ingestUpdate(u: TgUpdate): Promise<boolean> {
   const bc = u.business_connection;
   if (bc) {
     if (bc.user?.id) businessOwners.set(bc.id, bc.user.id);
+    await prisma.setting.upsert({
+      where: { key: `telegram-business:${bc.id}` },
+      create: {
+        key: `telegram-business:${bc.id}`,
+        value: {
+          id: bc.id,
+          ownerId: bc.user?.id ?? null,
+          enabled: bc.is_enabled ?? false,
+          canReply: bc.rights?.can_reply ?? bc.can_reply ?? false,
+        },
+      },
+      update: {
+        value: {
+          id: bc.id,
+          ownerId: bc.user?.id ?? null,
+          enabled: bc.is_enabled ?? false,
+          canReply: bc.rights?.can_reply ?? bc.can_reply ?? false,
+        },
+      },
+    });
     log("info", {
       event: "telegramBusinessConnection",
       enabled: bc.is_enabled,
@@ -426,8 +475,11 @@ async function ingestUpdate(u: TgUpdate): Promise<boolean> {
     return false;
   }
 
-  if (u.business_message) {
-    await ingestBusiness(u.business_message);
+  if (u.business_message || u.edited_business_message) {
+    await ingestBusiness(
+      (u.business_message ?? u.edited_business_message)!,
+      !!u.edited_business_message,
+    );
     return true;
   }
 
@@ -464,11 +516,18 @@ async function ingestUpdate(u: TgUpdate): Promise<boolean> {
  * стороны: клиент — входящее, владелец со своего телефона — исходящее.
  * Контакт берём из чата: в личке он один и тот же в обе стороны.
  */
-async function ingestBusiness(bm: TgMessage) {
+async function ingestBusiness(bm: TgMessage, edited = false) {
   // Ответ, который бот отправил из CRM, уже записан в историю при отправке
-  if (bm.sender_business_bot) return;
+  // Эхо других отправленных сообщений тоже сохраняем; id канала убирает дубли.
 
   const connId = bm.business_connection_id ?? null;
+  if (connId && !businessOwners.has(connId)) {
+    const cached = await prisma.setting.findUnique({
+      where: { key: `telegram-business:${connId}` },
+    });
+    const cachedOwner = (cached?.value as { ownerId?: number } | null)?.ownerId;
+    if (cachedOwner) businessOwners.set(connId, cachedOwner);
+  }
   const ownerId = connId ? (businessOwners.get(connId) ?? null) : null;
   const direction = businessDirection(bm, ownerId);
   const chat = bm.chat;
@@ -485,6 +544,7 @@ async function ingestBusiness(bm: TgMessage) {
     attachments: telegramMedia(bm),
     direction,
     tgBusinessConnId: connId,
+    edited,
   });
 }
 

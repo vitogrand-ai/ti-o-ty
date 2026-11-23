@@ -9,6 +9,7 @@
  */
 export function redactSecrets(s: string): string {
   return s
+    .replace(/(\/(?:care-survey|order|o)\/)[^/?\s]+/g, "$1***")
     .replace(/(\/telegram\/)[^/?\s]+/g, "$1***")
     .replace(/([?&](?:secret|hub\.verify_token)=)[^&\s]+/gi, "$1***");
 }

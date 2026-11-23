@@ -1,3 +1,4 @@
+import { readCareSettings } from "../lib/customerCare";
 /**
  * Аналитика по сделкам. Все агрегаты по суммам считаются в БД (Decimal _sum),
  * группировка по месяцам — в бизнес-таймзоне (BUSINESS_UTC_OFFSET), чтобы
@@ -225,18 +226,57 @@ analytics.get("/summary", async (c) => {
     dealsAmount += d.amount.toNumber();
   }
 
-  /**
-   * Сумма заявок — все колонки канбана за период, кроме нецелевых
-   * («Неквал»), как просил владелец 14.09.2026. Перенос карточки по рабочим
-   * этапам сумму не меняет: приёмка, цех и выдача — это судьба заявки, а не
-   * повод убрать её из спроса. Правило — в lib/dealMetrics.ts.
-   */
+  // Доработка 9: заявка начинается с оценки; исторические даты не выдумываем.
+  const cfg = await readCareSettings();
+  const assessment = await prisma.stage.findMany({
+    where: cfg.assessmentStageId
+      ? { id: cfg.assessmentStageId }
+      : { name: { equals: "Оценка работ", mode: "insensitive" } },
+    select: { pipelineId: true, position: true },
+  });
+  const requestRows = await prisma.deal.findMany({
+    where: {
+      stage: { isJunk: false },
+      OR: [
+        { assessmentAt: hasPeriod ? createdAt : { not: null } },
+        // Старый код не хранил дату оценки. Для старых карточек явно используем дату создания.
+        ...(assessment.length
+          ? [
+              {
+                assessmentAt: null,
+                ...(hasPeriod ? { createdAt } : {}),
+                OR: assessment.map((a) => ({
+                  pipelineId: a.pipelineId,
+                  stage: {
+                    position: { gte: a.position },
+                    kind: { not: "LOST" as const },
+                  },
+                })),
+              },
+            ]
+          : []),
+      ],
+    },
+    select: {
+      amount: true,
+      assessmentAt: true,
+      stage: { select: { kind: true } },
+    },
+  });
   const leads = leadsTotal(
-    byKind.map((d) => ({
-      amount: d.amount.toNumber(),
-      isJunkStage: d.stage.isJunk,
-    })),
+    requestRows.map((d) => ({ amount: Number(d.amount), isJunkStage: false })),
   );
+  const requests = {
+    OPEN: { count: 0, amount: 0 },
+    WON: { count: 0, amount: 0 },
+    LOST: { count: 0, amount: 0 },
+    legacyCount: requestRows.filter((d) => !d.assessmentAt).length,
+  };
+  for (const d of requestRows) {
+    requests[d.stage.kind].count++;
+    requests[d.stage.kind].amount += Number(d.amount);
+  }
+
   const closedCount = counts.WON + counts.LOST;
   const wonCount = wonAgg._count._all;
   const wonAmount = wonAgg._sum.amount?.toNumber() ?? 0;
@@ -264,10 +304,13 @@ analytics.get("/summary", async (c) => {
     // Сумма заявок: все колонки канбана, кроме «Неквала»
     leadsAmount: leads.amount,
     leadsCount: leads.count,
+    requests,
+    assessmentConfigured: assessment.length > 0,
     wonAmount,
     // Прибыль = выручка минус все статьи расходов и расчёты с цехом
     profit:
       Math.round((wonAmount - wonContractorSum - expensesSum) * 100) / 100,
+    marginalProfit: Math.round((wonAmount - wonContractorSum) * 100) / 100,
     wonContractorSum,
     /** Все статьи расходов за месяцы периода — вычтены из прибыли */
     expensesSum,

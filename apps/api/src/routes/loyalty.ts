@@ -18,7 +18,10 @@ import {
   loyaltyReferralInput,
   loyaltyReviewInput,
   loyaltySettings,
-  maxRedeem,
+  careRedeemLimit,
+  isCareCleaning,
+  paidTotal,
+  subtotalOf,
   nextLevelProgress,
   npsInput,
 } from "@crmbase/shared";
@@ -199,8 +202,10 @@ loyalty.post("/accounts", zValidator("json", loyaltyJoinInput), async (c) => {
       // пригласившему — бонусы после того, как друг заберёт этот заказ.
       const code = (referralCode ?? "").trim().toUpperCase();
       if (code) {
-        const inviter = await tx.loyaltyAccount.findUnique({
-          where: { referralCode: code },
+        const inviter = await tx.loyaltyAccount.findFirst({
+          where: {
+            OR: [{ referralCode: code }, { referralAliases: { has: code } }],
+          },
           include: { client: { select: { phoneNorm: true } } },
         });
         const selfInvite =
@@ -233,60 +238,88 @@ loyalty.post("/accounts", zValidator("json", loyaltyJoinInput), async (c) => {
 
 /** Списание бонусов в счёт заказа (двойная запись: Payment + LoyaltyTxn). */
 loyalty.post("/redeem", zValidator("json", loyaltyRedeemInput), async (c) => {
-  const { dealId, amount } = c.req.valid("json");
+  const { dealId, amount, cleaningBase } = c.req.valid("json");
   const user = c.get("user") as AuthUser | undefined;
   const cfg = await getLoyaltySettings();
   if (!cfg.enabled)
     return c.json({ error: "Программа лояльности выключена" }, 409);
-
-  const deal = await prisma.deal.findUnique({
+  const existing = await prisma.deal.findUnique({
     where: { id: dealId },
-    include: { items: true, payments: true },
+    select: { id: true },
   });
-  if (!deal) return c.json({ error: "Заказ не найден" }, 404);
-
-  const account = await prisma.loyaltyAccount.findUnique({
-    where: { clientId: deal.clientId },
-  });
-  if (!account) return c.json({ error: "Клиент не в программе" }, 409);
-
-  const total = dealAmount(
-    deal.items.map((i) => ({ lineTotal: Number(i.lineTotal) })),
-    Number(deal.discount),
-    Number(deal.amount),
-  );
-  const limit = maxRedeem(total, account.balance, cfg);
-  if (amount > limit) {
-    return c.json(
-      {
-        error: `Списать можно не больше ${limit} бонусов (до ${cfg.redeemCapPct}% суммы заказа и в пределах баланса)`,
+  if (!existing) return c.json({ error: "Заказ не найден" }, 404);
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Deal" WHERE "id" = ${dealId} FOR UPDATE`;
+    const deal = await tx.deal.findUniqueOrThrow({
+      where: { id: dealId },
+      include: {
+        items: { include: { product: { include: { category: true } } } },
+        payments: true,
       },
-      409,
+    });
+    const account = await tx.loyaltyAccount.findUnique({
+      where: { clientId: deal.clientId },
+    });
+    if (!account) return { error: "Клиент не в программе" };
+    await tx.$queryRaw`SELECT "id" FROM "LoyaltyAccount" WHERE "id" = ${account.id} FOR UPDATE`;
+    const fresh = await tx.loyaltyAccount.findUniqueOrThrow({
+      where: { id: account.id },
+    });
+    const items = deal.items.map((i) => ({ lineTotal: Number(i.lineTotal) }));
+    const total = dealAmount(items, Number(deal.discount), Number(deal.amount));
+    const subtotal = items.length ? subtotalOf(items) : Number(deal.amount);
+    const cleaningSubtotal = deal.items.length
+      ? subtotalOf(
+          deal.items
+            .filter((i) =>
+              isCareCleaning(i.product.category, cfg.cleaningCategoryIds),
+            )
+            .map((i) => ({ lineTotal: Number(i.lineTotal) })),
+        )
+      : deal.workCategory === "Химчистка"
+        ? subtotal
+        : 0;
+    const payments = deal.payments.map((p) => ({ amount: Number(p.amount) }));
+    const bonusPaid = paidTotal(
+      deal.payments
+        .filter((p) => p.method === "BONUS")
+        .map((p) => ({ amount: Number(p.amount) })),
     );
-  }
-
-  const spent = await prisma.$transaction(async (tx) => {
+    const limit = careRedeemLimit({
+      total,
+      subtotal,
+      cleaningSubtotal,
+      discount: Number(deal.discount),
+      balance: fresh.balance,
+      paid: paidTotal(payments),
+      bonusPaid,
+      settings: cfg,
+      manualBase: cleaningBase,
+    });
+    if (limit.needsManualBase)
+      return {
+        error:
+          "Укажите согласованную стоимость химчистки после скидки. Общее правило распределения скидки ещё не выбрано.",
+      };
+    if (amount > limit.limit)
+      return {
+        error: `Списать можно не больше ${limit.limit} бонусов: до ${Math.min(50, cfg.redeemCapPct)}% стоимости химчистки, с учётом прежних списаний и остатка оплаты.`,
+      };
+    const note = `Оплата заказа №${deal.number}; база химчистки после скидки ${limit.base} ₽`;
     const done = await redeem(tx, {
       accountId: account.id,
       amount,
       dealId,
-      note: `Оплата заказа №${deal.number}`,
+      note,
       author: user?.name ?? null,
     });
-    if (done > 0) {
+    if (done > 0)
       await tx.payment.create({
-        data: {
-          dealId,
-          amount: done,
-          method: "BONUS",
-          note: "Оплата бонусами",
-        },
+        data: { dealId, amount: done, method: "BONUS", note },
       });
-    }
-    return done;
+    return { redeemed: done };
   });
-
-  return c.json({ redeemed: spent });
+  return c.json(result, "error" in result ? 409 : 200);
 });
 
 /**

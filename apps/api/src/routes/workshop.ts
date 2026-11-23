@@ -1,3 +1,4 @@
+import { notifyStaff, lockDeal } from "../lib/revision9";
 /**
  * Раздел «Цех» со «Светофором» (доработка 6, пп. 13-15).
  *
@@ -108,6 +109,9 @@ const dealSelect = {
       itemName: true,
       itemBrand: true,
       itemColor: true,
+      selfCleaned: true,
+      repaired: true,
+      painted: true,
       note: true,
       quantity: true,
       product: { select: { id: true, name: true } },
@@ -166,17 +170,40 @@ workshop.get("/:id", async (c) => {
 workshop.patch("/:id", zValidator("json", workshopPatchInput), async (c) => {
   const id = c.req.param("id");
   const { items } = c.req.valid("json");
-  const deal = await prisma.deal.findUnique({
-    where: { id },
-    select: { id: true },
+  const updated = await prisma.$transaction(async (tx) => {
+    await lockDeal(tx, id);
+    const old = await tx.deal.findUnique({
+      where: { id },
+      select: { workshopState: true },
+    });
+    if (!old) return null;
+    const previous = Array.isArray(old.workshopState)
+      ? (old.workshopState as unknown as { label: string; note?: string }[])
+      : [];
+    const comments = items.filter(
+      (x) =>
+        x.note?.trim() &&
+        x.note !== previous.find((p) => p.label === x.label)?.note,
+    );
+    const result = await tx.deal.update({
+      where: { id },
+      data: { workshopState: items },
+      select: dealSelect,
+    });
+    if (comments.length)
+      await notifyStaff(tx, {
+        key: `comment:${id}:${crypto.randomUUID()}`,
+        kind: "MASTER_COMMENT",
+        title: `Комментарий мастера к заказу №${result.number}`,
+        text:
+          `Автор: ${c.get("user").name}\n` +
+          comments.map((x) => `${x.label}: ${x.note}`).join("\n"),
+        dealId: id,
+        roles: ["ADMIN", "DIRECTOR", "MANAGER"],
+      });
+    return result;
   });
-  if (!deal) return c.json({ error: "Заказ не найден" }, 404);
-
-  const updated = await prisma.deal.update({
-    where: { id },
-    data: { workshopState: items },
-    select: dealSelect,
-  });
+  if (!updated) return c.json({ error: "Заказ не найден" }, 404);
   return c.json(
     serialize({
       ...updated,

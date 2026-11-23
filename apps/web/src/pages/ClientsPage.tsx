@@ -1,3 +1,4 @@
+import { ClientVip } from "../components/Revision9";
 import {
   formatPhone,
   INTERACTION_LABELS,
@@ -187,6 +188,11 @@ export function ClientsPage() {
                 >
                   <td className="px-4 py-3">
                     <span className="font-medium">{c.name}</span>
+                    {c.isVip && (
+                      <span className="ml-2 rounded bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-800">
+                        VIP
+                      </span>
+                    )}
                     {c.company && (
                       <span className="ml-1.5 text-ink-900/45">
                         · {c.company}
@@ -293,6 +299,7 @@ function ClientCard({
   onEdit: (c: Client) => void;
   onClose: () => void;
 }) {
+  const navigate = useNavigate();
   const clientQ = useClient(clientId);
   const interactions = useInteractions({ clientId });
   const addInteraction = useAddInteraction();
@@ -304,6 +311,20 @@ function ClientCard({
 
   const c = clientQ.data;
   if (clientQ.isLoading || !c) return <Loading />;
+  if (c.mergedIntoId)
+    return (
+      <div className="space-y-3">
+        <p>Эта карточка объединена с основной. История перенесена.</p>
+        <button
+          className="btn-primary"
+          onClick={() =>
+            navigate({ to: "/clients", search: { open: c.mergedIntoId! } })
+          }
+        >
+          Открыть основную карточку
+        </button>
+      </div>
+    );
 
   return (
     <div className="space-y-5">
@@ -355,6 +376,7 @@ function ClientCard({
       <div>
         <span className="label">Программа лояльности</span>
         <div className="mt-2">
+          <ClientVip clientId={clientId} />
           <LoyaltyPanel clientId={clientId} />
         </div>
       </div>

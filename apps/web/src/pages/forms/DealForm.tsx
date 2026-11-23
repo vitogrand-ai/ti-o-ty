@@ -1,3 +1,4 @@
+import { RedeemBonuses } from "../../components/DealDetails";
 import {
   DELIVERY_TYPES,
   DISCOUNT_PRESETS,
@@ -115,7 +116,7 @@ function PendingThumb({
       <button
         type="button"
         aria-label={`Убрать файл ${file.name}`}
-        className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-lg bg-ink-900/60 text-xs text-white opacity-0 transition-opacity hover:bg-rose-600 group-focus-within/thumb:opacity-100 group-hover/thumb:opacity-100"
+        className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-lg bg-ink-900/60 text-xs text-white opacity-100 transition-opacity sm:opacity-0 hover:bg-rose-600 group-focus-within/thumb:opacity-100 group-hover/thumb:opacity-100"
         onClick={onRemove}
       >
         ✕
@@ -248,12 +249,18 @@ export function DealForm({
     else itemGroups.push([idx]);
   }
 
+  const initialDraft = useRef(
+    JSON.stringify({ values, items, ownWorkshop, askReview }),
+  );
+  const unsaved =
+    initialDraft.current !==
+    JSON.stringify({ values, items, ownWorkshop, askReview });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [apiError, setApiError] = useState<string | undefined>();
   const [newClientOpen, setNewClientOpen] = useState(false);
   // Скидка другу по промокоду: в новом заказе её проставит сервер — здесь
   // только предупреждаем менеджера, чтобы сумма в карточке не удивляла.
-  const loyalty = useLoyalty(deal ? undefined : values.clientId || undefined);
+  const loyalty = useLoyalty(values.clientId || undefined);
   const inviteDiscountPct =
     !deal &&
     loyalty.data?.enrolled &&
@@ -840,6 +847,7 @@ export function DealForm({
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
+              disabled={!!deal?.workshopAllocations?.length}
               checked={ownWorkshop}
               onChange={(e) => {
                 const own = e.target.checked;
@@ -864,6 +872,7 @@ export function DealForm({
             <select
               id="df-workshop"
               className="input"
+              disabled={!!deal?.workshopAllocations?.length}
               value={values.workshopId}
               onChange={(e) => {
                 const id = e.target.value;
@@ -927,6 +936,7 @@ export function DealForm({
               id="df-contractor-sum"
               className="input"
               inputMode="decimal"
+              disabled={!!deal?.workshopAllocations?.length}
               value={values.contractorSum}
               onChange={(e) => set("contractorSum", e.target.value)}
             />
@@ -1245,6 +1255,18 @@ export function DealForm({
             />
           </div>
           <FieldError msg={errors.amount} />
+          <p className="mt-2 text-sm">
+            Баланс бонусов: {loyalty.data?.account?.balance ?? 0}
+          </p>
+          {deal && !unsaved && values.clientId === deal.clientId ? (
+            <RedeemBonuses deal={deal} />
+          ) : (
+            <p className="mt-1 text-xs text-ink-900/60">
+              Сохраните новый заказ и изменения скидки. Затем здесь можно
+              списать бонусы.
+            </p>
+          )}
+
           {inviteDiscountPct > 0 && !Number(values.discount) && (
             <p className="mt-1 text-xs font-medium text-brand-700">
               Клиент пришёл по промокоду — скидку {inviteDiscountPct}% применим

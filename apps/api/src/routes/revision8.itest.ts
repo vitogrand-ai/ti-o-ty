@@ -28,6 +28,8 @@ describe.skipIf(!RUN)("Доработка 8 — интеграция", () => {
       create: { key: "features", value: { delivery: true } },
       update: { value: { delivery: true } },
     });
+    // Параллельные запросы проверяют начисление, а не гонку создания тестового пользователя.
+    await authHeader("ADMIN");
   });
   async function json(
     path: string,
@@ -45,8 +47,10 @@ describe.skipIf(!RUN)("Доработка 8 — интеграция", () => {
     });
   }
   async function order() {
+    const source = await prisma.leadSource.findFirstOrThrow();
     const response = await json("/deals", "POST", {
       clientId: fixture.clientId,
+      sourceId: source.id,
       items: [
         {
           productId: fixture.productA.id,

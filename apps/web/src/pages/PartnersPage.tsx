@@ -22,11 +22,16 @@ import type { Partner } from "../lib/types";
 type KindFilter = "" | "COLLAB" | "WORKSHOP";
 
 export function PartnersPage() {
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [kind, setKind] = useState<KindFilter>("");
   const [form, setForm] = useState<Partner | null | undefined>();
   const [toDelete, setToDelete] = useState<Partner | null>(null);
 
-  const partners = usePartners(kind || undefined);
+  const partners = usePartners(kind || undefined, {
+    from: from || undefined,
+    to: to || undefined,
+  });
   const removePartner = useDeletePartner();
   const rows = partners.data ?? [];
 
@@ -51,6 +56,31 @@ export function PartnersPage() {
         }
       />
 
+      <div className="mb-4 flex flex-wrap gap-3">
+        <label className="label">
+          Период с
+          <input
+            type="date"
+            className="input"
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+          />
+        </label>
+        <label className="label">
+          По
+          <input
+            type="date"
+            className="input"
+            value={to}
+            min={from}
+            onChange={(e) => setTo(e.target.value)}
+          />
+        </label>
+        <p className="self-end text-sm text-ink-900/60">
+          Цехи: по дате поступления. Коллаборации: по дате выдачи заказа.
+          Стоимость одного заказа может учитываться у нескольких цехов.
+        </p>
+      </div>
       {/* Сводка: сколько партнёров и что они принесли */}
       <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="card px-4 py-3">
@@ -79,11 +109,13 @@ export function PartnersPage() {
           <p className="text-xs text-ink-900/40">по кросс-маркетингу</p>
         </div>
         <div className="card px-4 py-3">
-          <p className="text-sm text-ink-900/55">Выручка от партнёров</p>
+          <p className="text-sm text-ink-900/55">Стоимость заказов партнёров</p>
           <p className="mt-1 font-display text-2xl font-semibold">
             {money(revenue)}
           </p>
-          <p className="text-xs text-ink-900/40">по выданным заказам</p>
+          <p className="text-xs text-ink-900/40">
+            коллаборации — выдача, цехи — поступление
+          </p>
         </div>
       </div>
 
@@ -124,7 +156,9 @@ export function PartnersPage() {
                 <th className="px-4 py-3">Промокод</th>
                 <th className="px-4 py-3 text-right">Клиентов</th>
                 <th className="px-4 py-3 text-right">Заказов</th>
-                <th className="px-4 py-3 text-right">Выручка</th>
+                <th className="px-4 py-3 text-right">
+                  Стоимость заказов / затраты цеха
+                </th>
                 <th className="px-4 py-3" />
               </tr>
             </thead>
@@ -166,10 +200,15 @@ export function PartnersPage() {
                     {num(p._count?.referrals ?? 0)}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">
-                    {num(p._count?.deals ?? 0)}
+                    {num(p.periodOrders ?? p._count?.deals ?? 0)}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">
                     {money(p.referralRevenue ?? 0)}
+                    {p.kind === "WORKSHOP" && (
+                      <span className="block text-xs text-ink-900/60">
+                        Затраты: {money(p.workshopCost ?? 0)}
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-right">
                     <button

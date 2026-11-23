@@ -1,3 +1,4 @@
+import { StaffAlerts } from "./Revision9";
 import {
   FEATURE_DEFAULTS,
   ROLE_LABELS,
@@ -144,7 +145,7 @@ export function Layout() {
     <div className="flex min-h-screen">
       {/* Сайдбар */}
       {/* z-30 — чтобы выпадающая панель уведомлений ложилась поверх контента */}
-      <aside className="sticky top-0 z-30 hidden h-screen w-64 shrink-0 flex-col bg-ink-900 px-4 py-6 text-white/80 lg:flex">
+      <aside className="sticky top-0 z-30 hidden h-dvh w-64 shrink-0 flex-col bg-ink-900 px-4 py-6 text-white/80 lg:flex">
         <div className="mb-8 flex items-center justify-between gap-2 px-2">
           <Link to="/" className="flex items-center gap-3">
             {/* Фирменный знак TiO₂ на светлой подложке — на тёмном сайдбаре
@@ -164,6 +165,7 @@ export function Layout() {
             </div>
           </Link>
           <div className="flex items-center gap-1">
+            <StaffAlerts />
             {hasInbox && <NotificationBell />}
             {hasInbox && (
               <button
@@ -179,7 +181,7 @@ export function Layout() {
           </div>
         </div>
 
-        <nav className="flex flex-1 flex-col gap-1">
+        <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
           {nav.map((item) => {
             const active =
               item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
@@ -246,6 +248,8 @@ export function Layout() {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Мобильная навигация */}
         <header className="sticky top-0 z-30 flex items-center gap-2 overflow-x-auto border-b border-sand-200 bg-sand-50/80 px-4 py-3 backdrop-blur lg:hidden">
+          <StaffAlerts />
+          {hasInbox && <NotificationBell light />}
           {nav.map((item) => {
             const active =
               item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);

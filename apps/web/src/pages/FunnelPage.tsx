@@ -187,6 +187,19 @@ export function FunnelPage() {
                             №{deal.number}
                           </span>
                           {deal.client?.name || deal.title}
+                          {deal.tasks?.some(
+                            (t) =>
+                              !t.done &&
+                              t.dueDate &&
+                              new Date(t.dueDate) <= new Date(),
+                          ) && (
+                            <span
+                              className="ml-2 text-amber-600"
+                              title="Наступил срок задачи"
+                            >
+                              ●
+                            </span>
+                          )}
                         </p>
                         <p className="mt-0.5 truncate text-[11px] text-ink-900/45">
                           {deal.items

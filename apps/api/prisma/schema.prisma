@@ -37,6 +37,7 @@ enum ProductType {
 }
 
 enum PaymentMethod {
+  QR
   CASH
   CARD
   TRANSFER
@@ -110,6 +111,8 @@ enum PartnerKind {
 
 /// Сотрудник CRM
 model User {
+  shifts UserShift[]
+  staffNotifications StaffNotification[]
   id            String   @id @default(cuid())
   email         String   @unique
   name          String
@@ -209,6 +212,12 @@ model LeadSource {
 
 /// Клиент
 model Client {
+  vipOverride Boolean?
+  phoneAliases String[] @default([])
+  mergedIntoId String?
+  mergedInto Client? @relation("ClientMerge", fields: [mergedIntoId], references: [id], onDelete: Restrict)
+  mergedClients Client[] @relation("ClientMerge")
+  careOptOut Boolean @default(false)
   id            String             @id @default(cuid())
   name          String
   phone         String?
@@ -257,6 +266,9 @@ model Interaction {
 
 /// Задача-напоминание (перезвонить, отправить КП и т.п.)
 model Task {
+  careKey String? @unique
+  conversationId String?
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   id         String    @id @default(cuid())
   title      String
   dueDate    DateTime?
@@ -277,6 +289,10 @@ model Task {
 
 /// Сделка — центральная сущность воронки
 model Deal {
+  assessmentAt DateTime?
+  workshopAllocations WorkshopAllocation[]
+  careAcceptedAt DateTime? // фактическая приёмка для клиентского сервиса, отдельно от выручки
+  stageEnteredAt DateTime @default(now())
   id         String      @id @default(cuid())
   number     Int         @unique @default(autoincrement()) // человекочитаемый номер
   title      String
@@ -388,6 +404,8 @@ model DealItem {
 
 /// Вопрос или предложение сотрудника
 model StaffFeedback {
+  authorId String?
+  authorName String?
   id String @id @default(cuid())
   userId String
   text String
@@ -485,6 +503,8 @@ model AuditLog {
 
 /// Диалог с внешним контактом в одном канале (омниканальный инбокс «Диалоги»)
 model Conversation {
+  careOptOut Boolean @default(false)
+  tasks Task[]
   id              String           @id @default(cuid())
   channel         ChannelType
   externalId      String // идентификатор чата/контакта в канале: chat_id, телефон, ник
@@ -521,6 +541,7 @@ model Conversation {
 
 /// Сообщение в диалоге
 model Message {
+  deliveryState String? // SENT / FAILED: сохранение исходящего не означает доставку
   id             String           @id @default(cuid())
   conversationId String
   conversation   Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -543,6 +564,7 @@ model Message {
 /// Партнёр: коллаборация по обмену клиентами или цех-подрядчик.
 /// Свой цех — запись с kind = WORKSHOP и isOwn = true.
 model Partner {
+  allocations WorkshopAllocation[]
   id        String      @id @default(cuid())
   name      String
   kind      PartnerKind @default(COLLAB)
@@ -566,6 +588,7 @@ model Partner {
 /// Бонусный счёт клиента (программа лояльности «Клуб Ти-О-Ту»).
 /// Баланс — кэш; источник правды — журнал транзакций LoyaltyTxn.
 model LoyaltyAccount {
+  referralAliases String[] @default([])
   id            String       @id @default(cuid())
   clientId      String       @unique
   client        Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
@@ -626,6 +649,7 @@ model ClientAttachment {
 /// Файл, прикреплённый к сделке (КП, договор, бриф и т.п.)
 /// Фото изделия несут kind = BEFORE («до») или AFTER («после»).
 model DealAttachment {
+  publicVisible Boolean @default(false)
   id        String   @id @default(cuid())
   dealId    String
   deal      Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
@@ -913,6 +937,7 @@ enum DeliveryStatus {
 /// Рейс курьера по заказу. Маршрут дня = рейсы с одной `plannedAt`-датой,
 /// упорядоченные полем `position`.
 model Delivery {
+  autoKey String? @unique
   id         String         @id @default(cuid())
   dealId     String
   deal       Deal           @relation(fields: [dealId], references: [id], onDelete: Cascade)
@@ -979,4 +1004,76 @@ model Complaint {
   @@index([createdAt])
   @@index([clientId])
   @@index([dealId])
+}
+
+/// Устойчивая очередь заботы. После неизвестного результата отправку проверяет человек.
+model CareJob {
+  id String @id @default(cuid())
+  key String @unique
+  event String
+  status String @default("PENDING")
+  dueAt DateTime
+  dealId String?
+  clientId String?
+  conversationId String?
+  payload Json?
+  text String?
+  error String?
+  startedAt DateTime?
+  sentAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([status, dueAt])
+  @@index([dealId])
+}
+
+/// Ответ клиента по конкретному заказу. Нет ответа — это не нулевая оценка.
+model CareSurvey {
+  id String @id @default(cuid())
+  dealId String @unique
+  token String @unique
+  expiresAt DateTime
+  recommendation Int?
+  result Int?
+  factor String?
+  comment String?
+  answeredAt DateTime?
+  createdAt DateTime @default(now())
+}
+
+/// Каждая передача между цехами сохраняет собственные затраты.
+model WorkshopAllocation {
+  id String @id @default(cuid())
+  dealId String
+  deal Deal @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  partnerId String?
+  partner Partner? @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+  workshopName String
+  amount Decimal @default(0) @db.Decimal(12, 2)
+  receivedAt DateTime @default(now())
+  finishedAt DateTime?
+  note String?
+  @@index([dealId, receivedAt])
+  @@index([partnerId, receivedAt])
+}
+model UserShift {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  startsAt DateTime
+  endsAt DateTime
+  note String?
+  @@index([userId, startsAt])
+}
+model StaffNotification {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind String
+  title String
+  text String
+  dealId String?
+  key String @unique
+  readAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([userId, readAt, createdAt])
 }

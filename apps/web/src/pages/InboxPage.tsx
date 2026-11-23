@@ -39,6 +39,12 @@ import {
   useUpdateLead,
 } from "../lib/queries";
 import { toast } from "../lib/toast";
+import {
+  CareTemplates,
+  CareTasks,
+  CarePreferences,
+  hasCarePlaceholders,
+} from "../components/CustomerCare";
 import type { Conversation, DialogQuality } from "../lib/types";
 
 /** Порядок чипов-фильтров каналов */
@@ -514,6 +520,14 @@ function ConversationList({
                     ● клиент
                   </span>
                 )}
+                {c.careDue && (
+                  <span
+                    className="text-[11px] font-semibold text-amber-700"
+                    title="Наступил срок задачи"
+                  >
+                    ● Связаться
+                  </span>
+                )}
                 {c.lastDirection === "IN" && !c.closed && (
                   <span
                     className="text-[11px] font-medium text-rose-600"
@@ -555,15 +569,17 @@ function waitLabel(iso: string): string {
 // Сколько последних сообщений рендерим сразу (длинные переписки не грузят DOM).
 const MESSAGES_WINDOW = 60;
 
-function ThreadView({
+export function ThreadView({
   id,
   onOpenClient,
   onBack,
   onHidden,
   expanded,
   onToggleExpand,
+  embedded = false,
 }: {
   id?: string;
+  embedded?: boolean;
   onOpenClient: (clientId: string) => void;
   onBack?: () => void;
   onHidden?: () => void;
@@ -603,6 +619,8 @@ function ThreadView({
   useEffect(() => {
     if (c && c.unread > 0) markRead.mutate(c.id);
     setMsgLimit(MESSAGES_WINDOW);
+    setText("");
+    setNote(undefined);
   }, [c?.id]);
 
   // Автопрокрутка вниз к последнему сообщению
@@ -637,7 +655,7 @@ function ThreadView({
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       {/* Шапка диалога */}
-      <div className="flex items-center gap-3 border-b border-sand-200 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3 border-b border-sand-200 px-4 py-3">
         {onBack && (
           <button
             type="button"
@@ -663,25 +681,29 @@ function ThreadView({
               : ""}
           </p>
         </div>
-        <SnoozeButton convo={c} />
-        {c.quality && <QualityBadge quality={c.quality} />}
-        <ClientLink convo={c} onOpenClient={onOpenClient} />
-        <button
-          type="button"
-          onClick={async () => {
-            await hide.mutateAsync({ id: c.id, hidden: !c.closed });
-            if (!c.closed) onHidden?.();
-          }}
-          disabled={hide.isPending}
-          className="shrink-0 rounded-lg px-2 py-1.5 text-xs text-ink-900/45 transition-colors hover:bg-sand-100 hover:text-ink-900 disabled:opacity-40"
-          title={
-            c.closed
-              ? "Вернуть диалог в инбокс"
-              : "Убрать из инбокса (переписка сохранится; вернётся, если клиент напишет)"
-          }
-        >
-          {c.closed ? "↩ Вернуть" : "🗄 В архив"}
-        </button>
+        {!embedded && (
+          <>
+            <SnoozeButton convo={c} />
+            {c.quality && <QualityBadge quality={c.quality} />}
+            <ClientLink convo={c} onOpenClient={onOpenClient} />
+            <button
+              type="button"
+              onClick={async () => {
+                await hide.mutateAsync({ id: c.id, hidden: !c.closed });
+                if (!c.closed) onHidden?.();
+              }}
+              disabled={hide.isPending}
+              className="shrink-0 rounded-lg px-2 py-1.5 text-xs text-ink-900/45 transition-colors hover:bg-sand-100 hover:text-ink-900 disabled:opacity-40"
+              title={
+                c.closed
+                  ? "Вернуть диалог в инбокс"
+                  : "Убрать из инбокса (переписка сохранится; вернётся, если клиент напишет)"
+              }
+            >
+              {c.closed ? "↩ Вернуть" : "🗄 В архив"}
+            </button>
+          </>
+        )}
         {onToggleExpand && (
           <button
             type="button"
@@ -695,7 +717,7 @@ function ThreadView({
       </div>
 
       {/* Учёт лида: тип контакта, стадия, сумма, источник */}
-      <LeadBar convo={c} />
+      {!embedded && <LeadBar convo={c} />}
 
       {/* Сообщения */}
       <div
@@ -752,13 +774,24 @@ function ThreadView({
             <span className="mt-1 px-1 text-[11px] text-ink-900/35">
               {m.direction === "OUT" && m.author ? `${m.author} · ` : ""}
               {dateTime(m.createdAt)}
+              {m.deliveryState === "FAILED" && (
+                <span className="ml-2 text-red-700">Не доставлено</span>
+              )}
             </span>
           </div>
         ))}
       </div>
 
+      <CareTasks conversationId={c.id} />
       {/* Композер */}
       <div className="border-t border-sand-200 p-3">
+        <CarePreferences conversationId={c.id} />
+        <CareTemplates conversationId={c.id} onSelect={setText} />
+        {hasCarePlaceholders(text) && (
+          <p className="mb-2 text-xs text-amber-800">
+            Заполните поля в скобках перед отправкой.
+          </p>
+        )}
         {note && (
           <p className="mb-2 rounded-lg bg-amber-50 px-3 py-1.5 text-xs text-amber-700 ring-1 ring-amber-200">
             {note}
@@ -783,7 +816,9 @@ function ThreadView({
             type="button"
             className="btn-primary shrink-0"
             onClick={() => void submit()}
-            disabled={!text.trim() || send.isPending}
+            disabled={
+              !text.trim() || hasCarePlaceholders(text) || send.isPending
+            }
           >
             {send.isPending ? (
               <Spinner className="h-4 w-4 border-white/40 border-t-white" />

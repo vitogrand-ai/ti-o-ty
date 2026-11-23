@@ -37,7 +37,10 @@ export async function sendOrderCard(
         },
       },
       attachments: {
-        where: { kind: { in: ["BEFORE", "AFTER"] } },
+        where: {
+          kind: { in: ["BEFORE", "AFTER"] },
+          mime: { startsWith: "image/" },
+        },
         orderBy: { createdAt: "asc" },
       },
     },

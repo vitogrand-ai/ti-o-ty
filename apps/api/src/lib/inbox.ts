@@ -26,6 +26,7 @@ export async function ingestIncoming(
     clientId?: string | null;
     direction?: "IN" | "OUT";
     tgBusinessConnId?: string | null;
+    edited?: boolean;
   },
 ) {
   const direction = input.direction ?? "IN";
@@ -49,7 +50,10 @@ export async function ingestIncoming(
       const phoneNorm = normalizePhone(input.contactHandle ?? input.externalId);
       const found = phoneNorm
         ? await prisma.client.findFirst({
-            where: { phoneNorm },
+            where: {
+              mergedIntoId: null,
+              OR: [{ phoneNorm }, { phoneAliases: { has: phoneNorm } }],
+            },
             select: { id: true },
           })
         : null;
@@ -81,7 +85,19 @@ export async function ingestIncoming(
       },
       select: { id: true },
     });
-    if (dup) return { convo, message: null, duplicate: true as const };
+    if (dup) {
+      if (input.edited)
+        await prisma.message.update({
+          where: { id: dup.id },
+          data: {
+            text: input.text,
+            attachments: input.attachments?.length
+              ? input.attachments
+              : undefined,
+          },
+        });
+      return { convo, message: null, duplicate: true as const };
+    }
   }
 
   const message = await prisma.message.create({
@@ -116,6 +132,21 @@ export async function ingestIncoming(
         : {}),
     },
   });
+
+  if (direction === "IN") {
+    await prisma.task.updateMany({
+      where: {
+        conversationId: convo.id,
+        careKey: `snooze:${convo.id}`,
+        done: false,
+      },
+      data: { done: true },
+    });
+    await prisma.conversation.update({
+      where: { id: convo.id },
+      data: { snoozeUntil: null, snoozeNote: null },
+    });
+  }
 
   // Заявка из клиентского канала должна сразу попадать в воронку и в базу
   // клиентов, а не оставаться одной перепиской (доработка 6, п. 2).

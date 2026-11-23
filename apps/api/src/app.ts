@@ -1,5 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { Hono } from "hono";
+import { revision9 } from "./routes/revision9";
+import { HTTPException } from "hono/http-exception";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { ZodError } from "zod";
@@ -26,6 +28,7 @@ import { products } from "./routes/products";
 import { promotion } from "./routes/promotion";
 import { publicLead } from "./routes/publicLead";
 import { publicOrder } from "./routes/publicOrder";
+import { customerCare, careSurveyPublic } from "./routes/customerCare";
 import { search } from "./routes/search";
 import { settings } from "./routes/settings";
 import { sources } from "./routes/sources";
@@ -165,12 +168,14 @@ export function createApp(opts: AppOptions = {}): Hono {
   api.route("/inbox", inbox);
   api.route("/workshop", workshop);
   api.route("/settings", settings);
+  api.route("/customer-care", customerCare);
 
   // ─── Доработка 7 ───
   // Роуты смонтированы всегда, но каждый закрыт `requireFeature(...)`: при
   // выключенном модуле они отвечают 404, как будто раздела не существует.
   // Так прод получает тот же код, что и ветка, и ничего не делает, пока
   // владелец не включит модуль в «Настройки → Модули».
+  api.route("/revision9", revision9);
   api.route("/features", features);
   api.route("/notify", notify);
   api.route("/fiscal", fiscal);
@@ -187,10 +192,12 @@ export function createApp(opts: AppOptions = {}): Hono {
   // здесь нет намеренно; защита — токен в ссылке, секрет вебхука, honeypot
   // и ограничение частоты обращений (см. сами роутеры).
   api.route("/order", publicOrder);
+  api.route("/care-survey", careSurveyPublic);
   api.route("/lead", publicLead);
 
   // Единый обработчик ошибок — отдаём понятный JSON
   app.onError((err, c) => {
+    if (err instanceof HTTPException) return err.getResponse();
     if (err instanceof ZodError) {
       return c.json({ error: "Ошибка валидации", issues: err.issues }, 400);
     }

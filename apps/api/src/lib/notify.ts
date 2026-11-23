@@ -14,6 +14,7 @@ import {
   type NotifyEventCode,
   type NotifySettings,
   NOTIFY_DEFAULTS,
+  CARE_LEGACY_EVENTS,
   SETTING_KEYS,
   dealAmount,
   notifySettings,
@@ -31,6 +32,8 @@ import {
   pickChannel,
 } from "./notifyRules";
 import { readCompany } from "./settings";
+import { readCareSettings } from "./customerCare";
+import { newPortalToken } from "./portal";
 
 /** Настройки автоуведомлений с умолчаниями (настройки может не быть вовсе). */
 export async function getNotifySettings(): Promise<NotifySettings> {
@@ -84,7 +87,32 @@ export async function notifyDeal(params: {
   if (!settings.enabled && !manual) {
     return { status: "SKIPPED", reason: "Уведомления приостановлены" };
   }
+  const careEvent = Object.entries(CARE_LEGACY_EVENTS).find(
+    ([, legacy]) => legacy === event,
+  )?.[0];
+  if (
+    !manual &&
+    careEvent &&
+    (await prisma.careJob.findFirst({
+      where: {
+        key: `${dealId}:${careEvent}`,
+        status: { in: ["PENDING", "PROCESSING", "SENT", "FAILED"] },
+      },
+      select: { id: true },
+    }))
+  ) {
+    return {
+      status: "SKIPPED",
+      reason: "Событие уже обслуживает система заботы; проверьте её журнал",
+    };
+  }
 
+  if (event === "ORDER_ACCEPTED") {
+    await prisma.deal.updateMany({
+      where: { id: dealId, publicToken: null },
+      data: { publicToken: newPortalToken() },
+    });
+  }
   const deal = await prisma.deal.findUnique({
     where: { id: dealId },
     select: {
@@ -101,6 +129,7 @@ export async function notifyDeal(params: {
       client: {
         select: {
           id: true,
+          careOptOut: true,
           name: true,
           phone: true,
           conversations: {
@@ -113,6 +142,11 @@ export async function notifyDeal(params: {
     },
   });
   if (!deal) return { status: "SKIPPED", reason: "Заказ не найден" };
+  if (deal.client.careOptOut && !manual)
+    return {
+      status: "SKIPPED",
+      reason: "Клиент отказался от автоматических сообщений",
+    };
 
   // Резервируем запись журнала: конфликт уникального ключа = уже отправляли
   let logRow: { id: string };
@@ -285,10 +319,11 @@ export async function notifyStageChanged(
     ? stage.id === settings.readyStageId
     : /выдач/i.test(stage.name);
 
-  if (isAccepted) {
+  const care = await readCareSettings();
+  if (isAccepted && !care.enabled) {
     await notifyDeal({ dealId, event: "ORDER_ACCEPTED", dedupKey: stage.id });
   }
-  if (isReady) {
+  if (isReady && stage.kind === "OPEN" && !care.enabled) {
     await notifyDeal({ dealId, event: "ORDER_READY", dedupKey: stage.id });
   }
 }
@@ -307,12 +342,28 @@ export async function flushPendingNotifications(): Promise<number> {
   if (!settings.enabled) return 0;
   if (!canSendNow(new Date(), settings)) return 0;
 
+  const care = await readCareSettings();
+  if (care.enabled)
+    await prisma.notifyLog.updateMany({
+      where: {
+        status: "PENDING",
+        event: {
+          in: [
+            "ORDER_ACCEPTED",
+            "ORDER_READY",
+            "PICKUP_REMINDER",
+            "AFTER_ISSUE",
+          ],
+        },
+      },
+      data: { status: "SKIPPED", error: "Событие обслуживает система заботы" },
+    });
   const pending = await prisma.notifyLog.findMany({
     where: {
       status: "PENDING",
       createdAt: { gte: new Date(Date.now() - 3 * DAY_MS) },
     },
-    select: { id: true, dealId: true, event: true },
+    select: { id: true, dealId: true, event: true, dedupKey: true },
     take: 200,
   });
 
@@ -326,7 +377,7 @@ export async function flushPendingNotifications(): Promise<number> {
     const res = await notifyDeal({
       dealId: row.dealId,
       event: row.event as NotifyEventCode,
-      dedupKey: "",
+      dedupKey: row.dedupKey,
     });
     if (res.status === "SENT") sent += 1;
   }
@@ -343,10 +394,13 @@ export async function remindAboutPickup(): Promise<number> {
   const settings = await getNotifySettings();
   if (!settings.enabled) return 0;
 
+  if ((await readCareSettings()).enabled) return 0;
   const edge = new Date(Date.now() - settings.pickupReminderDays * DAY_MS);
   const deals = await prisma.deal.findMany({
     where: {
-      readyAt: { not: null, lte: edge },
+      notifyLogs: {
+        some: { event: "ORDER_READY", status: "SENT", sentAt: { lte: edge } },
+      },
       closedAt: null, // ещё не выдан и не потерян
       stage: { kind: "OPEN" },
     },
@@ -368,6 +422,7 @@ export async function askForReview(): Promise<number> {
   const settings = await getNotifySettings();
   if (!settings.enabled) return 0;
 
+  if ((await readCareSettings()).enabled) return 0;
   const until = new Date(Date.now() - settings.afterIssueHours * HOUR_MS);
   const deals = await prisma.deal.findMany({
     where: {
@@ -377,6 +432,7 @@ export async function askForReview(): Promise<number> {
         gte: new Date(Date.now() - 14 * DAY_MS),
       },
       stage: { kind: "WON" },
+      askReview: true,
     },
     select: { id: true },
     take: 100,

@@ -162,7 +162,7 @@ function MonthSelects({ state }: { state: PeriodState }) {
 export function PeriodFilter({ state }: { state: PeriodState }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="flex rounded-xl border border-sand-200 bg-white p-1 shadow-card">
+      <div className="flex max-w-full flex-wrap rounded-xl border border-sand-200 bg-white p-1 shadow-card">
         {PRESETS.map((p) => (
           <button
             key={p.key}
@@ -181,7 +181,7 @@ export function PeriodFilter({ state }: { state: PeriodState }) {
       </div>
       {state.preset === "month" && <MonthSelects state={state} />}
       {state.preset === "custom" && (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             aria-label="Период с"
             type="date"

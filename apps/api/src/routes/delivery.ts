@@ -26,6 +26,7 @@ import {
 import { zValidator } from "@hono/zod-validator";
 import type { Prisma } from "@prisma/client";
 import { Hono } from "hono";
+import { syncDeliveryQueue } from "../lib/revision9";
 import {
   requireAuth,
   requireManager,
@@ -137,6 +138,7 @@ function todayBusiness(): string {
  * увидеть чужой маршрут.
  */
 delivery.get("/", requireDeliveryAccess, async (c) => {
+  if (c.get("user").role !== "COURIER") await syncDeliveryQueue();
   const user = c.get("user");
   const courier = isCourier(user.role);
   const date = c.req.query("date");
@@ -164,7 +166,16 @@ delivery.get("/", requireDeliveryAccess, async (c) => {
       : undefined;
 
   const where: Prisma.DeliveryWhereInput = {
-    ...(range ? { plannedAt: range } : {}),
+    ...(range
+      ? courier || month
+        ? { plannedAt: range }
+        : {
+            OR: [
+              { plannedAt: range },
+              { plannedAt: null, status: "NEW" as const },
+            ],
+          }
+      : {}),
     ...(statusParam &&
     (DELIVERY_STATUSES as readonly string[]).includes(statusParam)
       ? { status: statusParam as DeliveryStatus }
@@ -363,6 +374,7 @@ delivery.put(
     const updated = await prisma.delivery.update({
       where: { id },
       data: {
+        autoKey: null, // Ручные уточнения рейса имеют приоритет над шаблоном заказа.
         dealId: i.dealId,
         kind: i.kind,
         courierId: i.courierId || null,

@@ -658,3 +658,10 @@
     border-color: transparent;
   }
 }
+
+/* Мобильные формы: 16 px предотвращают автоматическое увеличение полей в iOS. */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px !important; }
+  main { min-width: 0; }
+  .btn, .btn-outline { max-width: 100%; }
+}

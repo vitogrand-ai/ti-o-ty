@@ -1,3 +1,4 @@
+import { WorkSchedule } from "../components/Revision9";
 import {
   ROLE_DESCRIPTIONS,
   ROLE_LABELS,
@@ -121,6 +122,7 @@ export function UsersPage() {
         </div>
       )}
 
+      <WorkSchedule />
       <Modal
         open={!!feedbackUser}
         onClose={() => setFeedbackUser(null)}

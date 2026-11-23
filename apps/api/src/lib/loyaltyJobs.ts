@@ -9,6 +9,7 @@
  * достаточно заменить создание задачи на отправку сообщения.
  */
 import { prisma } from "../db";
+import { readCareSettings } from "./customerCare";
 import { log } from "./log";
 import { credit, expireBatches, getLoyaltySettings } from "./loyalty";
 
@@ -25,6 +26,7 @@ function dayRange(date: Date): { gte: Date; lt: Date } {
 
 /** Напоминания о сгорании: одна задача менеджеру на клиента и порог. */
 async function remindAboutExpiry(): Promise<number> {
+  if ((await readCareSettings()).enabled) return 0;
   const cfg = await getLoyaltySettings();
   if (!cfg.enabled) return 0;
 

@@ -11,12 +11,31 @@ import { dateShort, money } from "../lib/format";
 import { useNotifications, useUpdateTask } from "../lib/queries";
 import type { NotifReady, NotifTask } from "../lib/types";
 
-export function NotificationBell() {
+let previousUnread: number | undefined;
+
+export function NotificationBell({ light = false }: { light?: boolean }) {
   const [open, setOpen] = useState(false);
   const data = useNotifications().data;
   const navigate = useNavigate();
   const updateTask = useUpdateTask();
   const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!data) return;
+    const count = data.unreadDialogs;
+    if (
+      previousUnread !== undefined &&
+      count > previousUnread &&
+      typeof Notification !== "undefined" &&
+      Notification.permission === "granted" &&
+      localStorage.getItem("tiotu-message-alerts") === "on"
+    ) {
+      new Notification("Ти-О-Ту: сообщение клиента", {
+        body: "Откройте «Диалоги», чтобы ответить клиенту.",
+        tag: "tiotu-inbox",
+      });
+    }
+    previousUnread = count;
+  }, [data?.unreadDialogs]);
 
   // Esc и клик мимо панели закрывают её
   useEffect(() => {
@@ -41,7 +60,8 @@ export function NotificationBell() {
     (data?.readyOverdue.length ?? 0) +
     (data?.readyToday.length ?? 0) +
     (data?.tasks.length ?? 0) +
-    (data?.debts.length ?? 0);
+    (data?.debts.length ?? 0) +
+    (data?.unreadDialogs ?? 0);
 
   const openDeal = (id: string) => {
     setOpen(false);
@@ -62,7 +82,12 @@ export function NotificationBell() {
         title="Уведомления"
         aria-label="Уведомления"
         onClick={() => setOpen((v) => !v)}
-        className="relative grid h-8 w-8 place-items-center rounded-lg text-white/60 transition-colors hover:bg-white/10 hover:text-white"
+        className={clsx(
+          "relative grid h-8 w-8 place-items-center rounded-lg transition-colors",
+          light
+            ? "text-ink-900 hover:bg-sand-200"
+            : "text-white/60 hover:bg-white/10 hover:text-white",
+        )}
       >
         <svg
           aria-hidden="true"
@@ -97,6 +122,20 @@ export function NotificationBell() {
           ref={panelRef}
           className="fixed left-4 top-16 z-50 max-h-[80vh] w-96 max-w-[92vw] overflow-y-auto rounded-2xl bg-white p-4 text-ink-900 shadow-float lg:absolute lg:left-0 lg:top-11"
         >
+          {typeof Notification !== "undefined" &&
+            Notification.permission !== "denied" && (
+              <button
+                type="button"
+                className="btn-outline mb-3"
+                onClick={async () => {
+                  const p = await Notification.requestPermission();
+                  if (p === "granted")
+                    localStorage.setItem("tiotu-message-alerts", "on");
+                }}
+              >
+                Включить уведомления браузера
+              </button>
+            )}
           <h3 className="mb-3 font-display text-lg font-semibold">
             Требует внимания
           </h3>

@@ -37,6 +37,7 @@ import {
   useSources,
 } from "../lib/queries";
 import { toast } from "../lib/toast";
+import { CustomerCareEditor } from "../components/CustomerCare";
 import type { Pipeline, Stage } from "../lib/types";
 
 export function SettingsPage() {
@@ -50,6 +51,7 @@ export function SettingsPage() {
         <div className="space-y-6">
           <PipelinesEditor />
           <LoyaltyEditor />
+          <CustomerCareEditor />
           {/* Доработка 7: блоки появляются по мере включения модулей */}
           <NotifyEditor />
           <BranchesEditor />
@@ -639,6 +641,7 @@ function NumField({
 }
 
 function LoyaltyEditor() {
+  const cleaningCategories = useCategories();
   const cfg = useLoyaltySettings();
   const save = useSaveLoyaltySettings();
   const [values, setValues] = useState<LoyaltySettings>(LOYALTY_DEFAULTS);
@@ -701,9 +704,9 @@ function LoyaltyEditor() {
         {/* Списание и срок жизни бонусов */}
         <div className="grid gap-3 sm:grid-cols-2">
           <NumField
-            label="Можно оплатить бонусами, % заказа"
+            label="Можно оплатить бонусами, % химчистки"
             value={values.redeemCapPct}
-            onChange={(v) => set("redeemCapPct", Math.min(100, v))}
+            onChange={(v) => set("redeemCapPct", Math.min(50, v))}
           />
           <NumField
             label="Срок жизни бонусов, дней"
@@ -711,6 +714,60 @@ function LoyaltyEditor() {
             value={values.ttlDays}
             onChange={(v) => set("ttlDays", Math.max(1, v))}
           />
+        </div>
+
+        <div>
+          <span className="label">
+            Категории химчистки для списания бонусов
+          </span>
+          <p className="mb-2 text-xs text-ink-900/50">
+            Если ничего не выбрано, используется категория «Химчистка». Ремонт и
+            товары бонусами не оплачиваются.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            {cleaningCategories.data?.map((category) => (
+              <label key={category.id} className="flex gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={values.cleaningCategoryIds.includes(category.id)}
+                  onChange={(e) =>
+                    set(
+                      "cleaningCategoryIds",
+                      e.target.checked
+                        ? [...values.cleaningCategoryIds, category.id]
+                        : values.cleaningCategoryIds.filter(
+                            (id) => id !== category.id,
+                          ),
+                    )
+                  }
+                />
+                {category.name}
+              </label>
+            ))}
+          </div>
+          <label className="mt-3 block text-sm">
+            Общая скидка в смешанном заказе
+            <select
+              className="input mt-1"
+              value={values.cleaningDiscountRule}
+              onChange={(e) =>
+                set(
+                  "cleaningDiscountRule",
+                  e.target.value as LoyaltySettings["cleaningDiscountRule"],
+                )
+              }
+            >
+              <option value="MANUAL">
+                Администратор подтверждает базу химчистки
+              </option>
+              <option value="PROPORTIONAL">
+                Пропорционально стоимости услуг
+              </option>
+              <option value="CLEAN_FIRST">
+                Сначала уменьшить стоимость химчистки
+              </option>
+            </select>
+          </label>
         </div>
 
         {/* Подарки */}

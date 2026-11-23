@@ -1,3 +1,5 @@
+import { Prisma } from "@prisma/client";
+import { mergeClients } from "../lib/mergeClients";
 import { randomUUID } from "node:crypto";
 import { mkdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
@@ -25,6 +27,7 @@ const CLIENT_SORTS: ClientSort[] = ["name", "deals", "spent", "avg", "recent"];
 
 clients.get("/", async (c) => {
   const search = c.req.query("search")?.trim();
+  const searchPhone = normalizePhone(search);
   const sourceId = c.req.query("sourceId")?.trim();
   const sortQ = c.req.query("sort");
   const sort: ClientSort = CLIENT_SORTS.includes(sortQ as ClientSort)
@@ -36,10 +39,17 @@ clients.get("/", async (c) => {
 
   const rows = await prisma.client.findMany({
     where: {
+      mergedIntoId: null,
       ...(sourceId ? { sourceId } : {}),
       ...(search
         ? {
             OR: [
+              ...(searchPhone
+                ? [
+                    { phoneNorm: searchPhone },
+                    { phoneAliases: { has: searchPhone } },
+                  ]
+                : []),
               { name: { contains: search, mode: "insensitive" } },
               { phone: { contains: search, mode: "insensitive" } },
               { company: { contains: search, mode: "insensitive" } },
@@ -52,7 +62,7 @@ clients.get("/", async (c) => {
     // Лояльность и партнёр-источник нужны колонкам списка клиентов.
     include: {
       source: true,
-      loyalty: { select: { balance: true, level: true } },
+      loyalty: { select: { balance: true, level: true, lifetimeSpend: true } },
       referrer: { select: { id: true, name: true, kind: true } },
       _count: { select: { deals: true } },
     },
@@ -79,6 +89,17 @@ clients.get("/", async (c) => {
   const wonById = new Map(wonAgg.map((w) => [w.clientId, w]));
   const lastById = new Map(lastAgg.map((l) => [l.clientId, l._max.createdAt]));
 
+  const paidRows = ids.length
+    ? await prisma.$queryRaw<
+        { clientId: string; total: Prisma.Decimal }[]
+      >(Prisma.sql`
+    SELECT d."clientId", SUM(p."amount") AS total
+    FROM "Payment" p JOIN "Deal" d ON d."id"=p."dealId" JOIN "Stage" s ON s."id"=d."stageId"
+    WHERE d."clientId" IN (${Prisma.join(ids)}) AND p."method" <> 'BONUS' AND s."kind" <> 'LOST'
+    GROUP BY d."clientId"
+  `)
+    : [];
+  const paidById = new Map(paidRows.map((x) => [x.clientId, x.total]));
   const enriched = rows.map((cl) => {
     const won = wonById.get(cl.id);
     const wonCount = won?._count._all ?? 0;
@@ -89,6 +110,7 @@ clients.get("/", async (c) => {
       ...rest,
       dealsCount: _count.deals,
       wonCount,
+      isVip: cl.vipOverride ?? Number(paidById.get(cl.id) ?? 0) >= 30000,
       totalSpent,
       avgCheck: wonCount ? Math.round(totalSpent / wonCount) : 0,
       lastDealAt: lastById.get(cl.id) ?? null,
@@ -236,7 +258,11 @@ function normalize(input: Record<string, unknown>) {
 async function findPhoneTwin(phoneNorm: string | null, exceptId?: string) {
   if (!phoneNorm) return null;
   return prisma.client.findFirst({
-    where: { phoneNorm, ...(exceptId ? { id: { not: exceptId } } : {}) },
+    where: {
+      mergedIntoId: null,
+      OR: [{ phoneNorm }, { phoneAliases: { has: phoneNorm } }],
+      ...(exceptId ? { id: { not: exceptId } } : {}),
+    },
     select: { id: true, name: true, phone: true, company: true },
   });
 }
@@ -257,7 +283,7 @@ clients.post("/", zValidator("json", clientInput), async (c) => {
     data,
     include: {
       source: true,
-      loyalty: { select: { balance: true, level: true } },
+      loyalty: { select: { balance: true, level: true, lifetimeSpend: true } },
       referrer: { select: { id: true, name: true, kind: true } },
       _count: { select: { deals: true } },
     },
@@ -283,7 +309,7 @@ clients.put("/:id", zValidator("json", clientInput), async (c) => {
     data,
     include: {
       source: true,
-      loyalty: { select: { balance: true, level: true } },
+      loyalty: { select: { balance: true, level: true, lifetimeSpend: true } },
       referrer: { select: { id: true, name: true, kind: true } },
       _count: { select: { deals: true } },
     },
@@ -315,57 +341,6 @@ clients.post("/:id/merge", requireManager, async (c) => {
   if (!duplicateId || duplicateId === id) {
     return c.json({ error: "Укажите карточку-дубль для объединения" }, 400);
   }
-  const [main, dup] = await Promise.all([
-    prisma.client.findUnique({ where: { id } }),
-    prisma.client.findUnique({ where: { id: duplicateId } }),
-  ]);
-  if (!main || !dup) return c.json({ error: "Клиент не найден" }, 404);
-
-  // Заметки склеиваем; телефон дубля не теряем, если отличается от основного
-  const noteParts = [main.notes, dup.notes].filter(Boolean) as string[];
-  if (dup.phone && dup.phoneNorm !== main.phoneNorm) {
-    noteParts.push(
-      `Телефон из объединённой карточки «${dup.name}»: ${dup.phone}`,
-    );
-  }
-
-  await prisma.$transaction([
-    prisma.deal.updateMany({
-      where: { clientId: dup.id },
-      data: { clientId: id },
-    }),
-    prisma.task.updateMany({
-      where: { clientId: dup.id },
-      data: { clientId: id },
-    }),
-    prisma.interaction.updateMany({
-      where: { clientId: dup.id },
-      data: { clientId: id },
-    }),
-    prisma.conversation.updateMany({
-      where: { clientId: dup.id },
-      data: { clientId: id },
-    }),
-    prisma.clientAttachment.updateMany({
-      where: { clientId: dup.id },
-      data: { clientId: id },
-    }),
-    prisma.client.update({
-      where: { id },
-      data: {
-        email: main.email ?? dup.email,
-        company: main.company ?? dup.company,
-        inn: main.inn ?? dup.inn,
-        sourceId: main.sourceId ?? dup.sourceId,
-        notes: noteParts.length ? noteParts.join("\n") : null,
-      },
-    }),
-    prisma.client.delete({ where: { id: dup.id } }),
-  ]);
-
-  const merged = await prisma.client.findUnique({
-    where: { id },
-    include: { source: true, _count: { select: { deals: true } } },
-  });
+  const merged = await mergeClients(id, duplicateId);
   return c.json(serialize(merged));
 });

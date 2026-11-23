@@ -47,6 +47,9 @@ describe.skipIf(!RUN)("CRUD ядра CRM", () => {
 
   it("перемещение в финальный этап ставит closedAt и причину отказа", async () => {
     const { clientId, stages } = await seedBase(prisma);
+    const source = await prisma.leadSource.create({
+      data: { name: "Рекомендация" },
+    });
     const headers = {
       ...(await authHeader("MANAGER")),
       "Content-Type": "application/json",
@@ -54,7 +57,12 @@ describe.skipIf(!RUN)("CRUD ядра CRM", () => {
     const created = await app.request("/api/deals", {
       method: "POST",
       headers,
-      body: JSON.stringify({ title: "Сделка", clientId, amount: 5000 }),
+      body: JSON.stringify({
+        title: "Сделка",
+        clientId,
+        sourceId: source.id,
+        amount: 5000,
+      }),
     });
     const deal: any = await created.json();
     expect(deal.amount).toBe(5000); // без позиций — сумма вручную

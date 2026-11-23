@@ -27,12 +27,14 @@ tasks.get("/", async (c) => {
   const clientId = c.req.query("clientId");
   const dealId = c.req.query("dealId");
   const assigneeId = c.req.query("assigneeId");
+  const conversationId = c.req.query("conversationId");
   const data = await prisma.task.findMany({
     where: {
       done: done === undefined ? undefined : done === "true",
       clientId: clientId || undefined,
       dealId: dealId || undefined,
       assigneeId: assigneeId || undefined,
+      conversationId: conversationId || undefined,
     },
     orderBy: [{ done: "asc" }, { dueDate: "asc" }, { createdAt: "desc" }],
     include: taskInclude,
