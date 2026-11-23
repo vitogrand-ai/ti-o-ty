@@ -57,7 +57,7 @@ def save(state):
 
 if phase == 'prepare':
     assert live.is_dir() and not next_app.exists() and not backup.exists() and not previous.exists()
-    assert hashlib.sha256((live/'bun.lock').read_bytes()).hexdigest() == 'd937942fcd3f138b50d0fa3971dc6c664d48c3f21237b109d24d03cb8b24231d'
+    assert hashlib.sha256((live/'bun.lock').read_bytes().replace(b'\r\n', b'\n')).hexdigest() == '3ef0eac7c288938030003cda88a29fd3b1baa12853098d2832cc438270953bbb'
     backup.mkdir(parents=True, mode=0o700)
     next_app.mkdir(mode=0o755)
     with tarfile.open(bundle) as archive:
@@ -81,6 +81,13 @@ if phase == 'prepare':
         if item.is_symlink():
             assert item.resolve().is_relative_to(next_app), str(item)
     run(['chown', '-R', 'tiocrm:tiocrm', str(next_app)])
+    # Промежуточные каталоги tar создаются с root umask 077.
+    # nginx должен читать только опубликованный интерфейс.
+    for directory in [next_app, next_app/'apps', next_app/'apps/web', next_app/'apps/web/dist']:
+        directory.chmod(0o755)
+    for item in (next_app/'apps/web/dist').rglob('*'):
+        item.chmod(0o755 if item.is_dir() else 0o644)
+    run(['/usr/sbin/runuser', '-u', 'www-data', '--', 'test', '-r', str(next_app/'apps/web/dist/index.html')])
     bun(next_app, ['node_modules/prisma/build/index.js', 'generate', '--schema', 'prisma/schema.prisma'])
     state = {'phase': 'prepared', 'commit': revision, 'bundle_sha256': hashlib.sha256(Path(bundle).read_bytes()).hexdigest(), 'next': str(next_app), 'previous': str(previous)}
     save(state)
