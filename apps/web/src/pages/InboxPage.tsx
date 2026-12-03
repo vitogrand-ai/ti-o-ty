@@ -214,7 +214,11 @@ export function InboxPage() {
                   label={CHANNEL_LABELS[ch]}
                   color={CHANNEL_COLORS[ch]}
                   count={info?.conversations || undefined}
-                  connected={info?.health ? info.health.status === "ok" : info?.configured}
+                  connected={
+                    info?.health
+                      ? info.health.status === "ok"
+                      : info?.configured
+                  }
                 />
               );
             })}
@@ -607,6 +611,9 @@ export function ThreadView({
 
   const c = convo.data;
   const messages = c?.messages ?? [];
+  useEffect(() => {
+    if (c?.sendAvailability?.allowed) setNote(undefined);
+  }, [c?.sendAvailability?.allowed]);
   // Окно: показываем последние msgLimit сообщений, старые — по кнопке.
   const shownMessages =
     msgLimit >= messages.length
@@ -645,11 +652,20 @@ export function ThreadView({
 
   const submit = async () => {
     const t = text.trim();
-    if (!t || send.isPending) return;
+    if (!t || send.isPending || c.sendAvailability?.allowed === false) return;
     setNote(undefined);
-    const res = await send.mutateAsync({ id: c.id, text: t });
-    setText("");
-    if (res.note) setNote(res.note);
+    try {
+      const res = await send.mutateAsync({ id: c.id, text: t });
+      if (res.delivered) setText("");
+      if (res.note) setNote(res.note);
+    } catch (error) {
+      setNote(
+        error instanceof Error
+          ? error.message
+          : "Не удалось отправить сообщение",
+      );
+      void convo.refetch();
+    }
   };
 
   return (
@@ -787,12 +803,20 @@ export function ThreadView({
       <div className="border-t border-sand-200 p-3">
         <CarePreferences conversationId={c.id} />
         <CareTemplates conversationId={c.id} onSelect={setText} />
+        {c.sendAvailability?.allowed === false && (
+          <p
+            role="status"
+            className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          >
+            {c.sendAvailability.reason}
+          </p>
+        )}
         {hasCarePlaceholders(text) && (
           <p className="mb-2 text-xs text-amber-800">
             Заполните поля в скобках перед отправкой.
           </p>
         )}
-        {note && (
+        {note && c.sendAvailability?.allowed !== false && (
           <p className="mb-2 rounded-lg bg-amber-50 px-3 py-1.5 text-xs text-amber-700 ring-1 ring-amber-200">
             {note}
           </p>
@@ -817,7 +841,10 @@ export function ThreadView({
             className="btn-primary shrink-0"
             onClick={() => void submit()}
             disabled={
-              !text.trim() || hasCarePlaceholders(text) || send.isPending
+              !text.trim() ||
+              hasCarePlaceholders(text) ||
+              send.isPending ||
+              c.sendAvailability?.allowed === false
             }
           >
             {send.isPending ? (

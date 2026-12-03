@@ -18,7 +18,7 @@ UMask=0077
 PrivateTmp=false
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/tiocrm-it-worker /tmp
+ReadWritePaths=/var/lib/tiocrm-it-worker /tmp /var/tmp
 
 [Install]
 WantedBy=multi-user.target

@@ -41,6 +41,7 @@ import { ingestIncoming } from "../lib/inbox";
 import { clampDeadDays, deadConversationWhere } from "../lib/inboxRules";
 import { log } from "../lib/log";
 import { serialize } from "../lib/serialize";
+import { businessReplyAvailability } from "../lib/telegramBusiness";
 import { checkWebhookSecret } from "../lib/webhookAuth";
 
 export const inbox = new Hono();
@@ -341,7 +342,12 @@ inbox.get("/conversations/:id", async (c) => {
     progressed: convo.leadStatus !== "NEW",
     closed: convo.closed,
   });
-  return c.json({ ...serialize(convo), quality });
+  const incoming = convo.messages.filter((m) => m.direction === "IN").at(-1);
+  const sendAvailability =
+    convo.channel === "TELEGRAM" && convo.tgBusinessConnId
+      ? businessReplyAvailability(incoming?.createdAt ?? null)
+      : { allowed: true, reason: null, expiresAt: null };
+  return c.json({ ...serialize(convo), quality, sendAvailability });
 });
 
 /** Правка полей лида: тип контакта, стадия, сумма заявки, причина отказа, источник */
@@ -621,6 +627,21 @@ inbox.post(
     if (!convo) return c.json({ error: "Диалог не найден" }, 404);
 
     const connector = CONNECTORS[convo.channel];
+    if (convo.channel === "TELEGRAM" && convo.tgBusinessConnId) {
+      const incoming = await prisma.message.findFirst({
+        where: { conversationId: id, direction: "IN" },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      });
+      const availability = businessReplyAvailability(
+        incoming?.createdAt ?? null,
+      );
+      if (!availability.allowed)
+        return c.json(
+          { error: availability.reason, sendAvailability: availability },
+          409,
+        );
+    }
     let delivered = false;
     let externalId: string | undefined;
     let note: string | undefined;

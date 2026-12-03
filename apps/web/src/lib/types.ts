@@ -377,6 +377,11 @@ export interface ChannelInfo {
 }
 
 export interface Conversation {
+  sendAvailability?: {
+    allowed: boolean;
+    reason: string | null;
+    expiresAt: string | null;
+  };
   careDue?: boolean;
   id: string;
   channel: ChannelType;

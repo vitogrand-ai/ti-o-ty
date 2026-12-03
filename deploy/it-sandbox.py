@@ -36,9 +36,13 @@ def regular(path,limit=2_000_000):
     assert path.is_file() and not path.is_symlink() and path.stat().st_size<=limit
     with open(path,'rb',opener=lambda p,f:os.open(p,f|os.O_NOFOLLOW)) as stream:return stream.read()
 
-with tempfile.TemporaryDirectory(prefix='tiocrm-sandbox-') as temporary:
+# /tmp в Incus — tmpfs. Копии зависимостей не должны занимать память контейнера.
+with tempfile.TemporaryDirectory(prefix='tiocrm-sandbox-',dir='/var/tmp') as temporary:
     box=Path(temporary)
     box.chmod(0o755)
+    scratch=box/'scratch'
+    scratch.mkdir(mode=0o1777)
+    scratch.chmod(0o1777)
     work=box/'work'
     copy_tree(job,work)
     root=box/'root'
@@ -59,7 +63,7 @@ with tempfile.TemporaryDirectory(prefix='tiocrm-sandbox-') as temporary:
     common=['systemd-run','--quiet','--wait','--pipe','--collect','--unit=tiocrm-it-sandbox-'+uuid.uuid4().hex[:12],
       '--property=User='+account.pw_name,'--property=Group='+str(account.pw_gid),'--property=RootDirectory='+str(root),
       '--property=BindReadOnlyPaths=/usr /etc/resolv.conf /etc/ssl/certs /etc/nsswitch.conf /etc/hosts '+str(TRUSTED/'.github/scripts')+':/trusted',
-      '--property=BindPaths='+str(work)+':/work',
+      '--property=BindPaths='+str(work)+':/work '+str(scratch)+':/tmp',
       '--property=MountAPIVFS=yes','--property=PrivateDevices=yes','--property=ProtectProc=invisible',
       '--property=NoNewPrivileges=yes','--property=ProtectSystem=strict','--property=ReadWritePaths=/work /tmp',
       '--property=RuntimeMaxSec=1260','--property=KillMode=control-group','--property=UMask=0077',
@@ -98,12 +102,14 @@ with tempfile.TemporaryDirectory(prefix='tiocrm-sandbox-') as temporary:
         if (work/'it-summary.txt').exists():
             summary=job/'it-summary.txt';summary.write_bytes(regular(work/'it-summary.txt',100_000));os.chown(summary,worker.pw_uid,worker.pw_gid)
     elif mode=='check':
-        result=subprocess.run(common+['--property=PrivateNetwork=yes','--setenv=IT_OFFLINE_CHECK=1','/usr/local/bin/bun','/trusted/it-codex-control.mjs','check'],capture_output=True)
+        network='NetworkNamespacePath=/run/netns/itbox' if Path('/run/netns/itbox').exists() else 'PrivateNetwork=yes'
+        result=subprocess.run(common+['--property='+network,'--setenv=IT_OFFLINE_CHECK=1','/usr/local/bin/bun','/trusted/it-codex-control.mjs','check'],capture_output=True)
         report=job/'it-checked.json'
         report.write_bytes(regular(work/'it-checked.json'))
         os.chown(report,worker.pw_uid,worker.pw_gid)
     else:
-        result=subprocess.run(common+['--property=PrivateNetwork=yes','/usr/local/bin/bun','-e',"const fs=require('fs');for(const p of ['/etc/tiocrm/api.env','/var/lib/tiocrm-it/.codex/auth.json','/opt/tiocrm/apps/api/.env']){if(fs.existsSync(p))throw Error('Isolation failed: '+p)};if(process.env.IT_WORKER_TOKEN||process.env.IT_GITHUB_TOKEN)throw Error('Token leaked');try{fs.writeFileSync('/trusted/forbidden','x');throw Error('Controller writable')}catch(e){if(!['EROFS','EACCES'].includes(e.code))throw e;}for(const port of [3002,5432,8888]){let connected=false;try{const s=await Bun.connect({hostname:'127.0.0.1',port,socket:{data(){},open(s){connected=true;s.end()},error(){}}});}catch{}if(connected)throw Error('Production network reachable')}console.log('SANDBOX_ISOLATION_OK')"],capture_output=True)
+        network='NetworkNamespacePath=/run/netns/itbox' if Path('/run/netns/itbox').exists() else 'PrivateNetwork=yes'
+        result=subprocess.run(common+['--property='+network,'/usr/local/bin/bun','-e',"const fs=require('fs');fs.writeFileSync('/tmp/probe-write','ok');fs.writeFileSync('/work/checkout/probe-write','ok');for(const p of ['/etc/tiocrm/api.env','/var/lib/tiocrm-it/.codex/auth.json','/opt/tiocrm/apps/api/.env']){if(fs.existsSync(p))throw Error('Isolation failed: '+p)};if(process.env.IT_WORKER_TOKEN||process.env.IT_GITHUB_TOKEN)throw Error('Token leaked');try{fs.writeFileSync('/trusted/forbidden','x');throw Error('Controller writable')}catch(e){if(!['EROFS','EACCES'].includes(e.code))throw e;}for(const port of [3002,5432,8888]){let connected=false;try{const s=await Bun.connect({hostname:'127.0.0.1',port,socket:{data(){},open(s){connected=true;s.end()},error(){}}});}catch{}if(connected)throw Error('Production network reachable')}console.log('SANDBOX_ISOLATION_OK')"],capture_output=True)
         sys.stdout.buffer.write(result.stdout)
     if result.returncode:
         print('Изолированное выполнение завершилось ошибкой',file=sys.stderr)

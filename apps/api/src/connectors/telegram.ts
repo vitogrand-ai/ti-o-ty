@@ -32,6 +32,8 @@ import { intakeResult, intakeStarted } from "../lib/messengerHealth";
 import { isTelegramGroup, telegramGroupIdReply } from "../lib/telegramGroup";
 import {
   businessDirection,
+  businessReplyAvailability,
+  businessSendError,
   isBusinessPeerInvalid,
 } from "../lib/telegramBusiness";
 import { sendWazzupTelegram } from "./wazzup";
@@ -131,9 +133,18 @@ export async function sendTelegram(chatId: string, text: string) {
   // Переписка рабочего аккаунта (Telegram для бизнеса) — отвечаем от его имени
   const convo = await prisma.conversation.findUnique({
     where: { channel_externalId: { channel: "TELEGRAM", externalId: chatId } },
-    select: { tgBusinessConnId: true },
+    select: { id: true, tgBusinessConnId: true },
   });
   const connId = convo?.tgBusinessConnId;
+  if (connId) {
+    const incoming = await prisma.message.findFirst({
+      where: { conversationId: convo.id, direction: "IN" },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    });
+    const availability = businessReplyAvailability(incoming?.createdAt ?? null);
+    if (!availability.allowed) throw new Error(availability.reason!);
+  }
   const send = (id?: string | null) =>
     tgCall<{ message_id: number }>("sendMessage", {
       chat_id: chatId,
@@ -147,10 +158,13 @@ export async function sendTelegram(chatId: string, text: string) {
   } catch (err) {
     // После переподключения бота Telegram выдаёт новый id подключения, старый
     // отвечает BUSINESS_PEER_INVALID. Используем только подключение того же владельца.
-    if (!connId || !isBusinessPeerInvalid(err)) throw err;
+    if (!connId || !isBusinessPeerInvalid(err)) throw businessSendError(err);
     let rightsError: unknown;
-    try { await checkTelegramConnection(connId); }
-    catch (error) { rightsError = error; }
+    try {
+      await checkTelegramConnection(connId);
+    } catch (error) {
+      rightsError = error;
+    }
     const old = await prisma.setting.findUnique({
       where: { key: `telegram-business:${connId}` },
     });
@@ -416,31 +430,74 @@ export const telegramWebhookMode = () =>
   process.env.TELEGRAM_INTAKE === "webhook";
 
 /** Проверка сети, способа приёма и прав подключения без отправки сообщений. */
-export async function checkTelegramConnection(connectionId?: string): Promise<void> {
+export async function checkTelegramConnection(
+  connectionId?: string,
+): Promise<void> {
   if (connectionId) {
     const connection = await tgCall<{
-      id: string; user?: { id: number }; is_enabled?: boolean;
-      can_reply?: boolean; rights?: { can_reply?: boolean };
-    }>("getBusinessConnection", { business_connection_id: connectionId }, [10_000]);
-    const canReply = connection.rights?.can_reply ?? connection.can_reply ?? false;
-    if (!connection.is_enabled) throw new Error("Бизнес-бот Telegram отключён. Подключите его в настройках Telegram для бизнеса");
-    if (!canReply) throw new Error("У бизнес-бота Telegram выключено право ответа. Включите право ответа и доступ к чатам в настройках Telegram для бизнеса");
+      id: string;
+      user?: { id: number };
+      is_enabled?: boolean;
+      can_reply?: boolean;
+      rights?: { can_reply?: boolean };
+    }>(
+      "getBusinessConnection",
+      { business_connection_id: connectionId },
+      [10_000],
+    );
+    const canReply =
+      connection.rights?.can_reply ?? connection.can_reply ?? false;
+    if (!connection.is_enabled)
+      throw new Error(
+        "Бизнес-бот Telegram отключён. Подключите его в настройках Telegram для бизнеса",
+      );
+    if (!canReply)
+      throw new Error(
+        "У бизнес-бота Telegram выключено право ответа. Включите право ответа и доступ к чатам в настройках Telegram для бизнеса",
+      );
     await prisma.setting.upsert({
       where: { key: `telegram-business:${connectionId}` },
-      create: { key: `telegram-business:${connectionId}`, value: { id: connectionId, ownerId: connection.user?.id ?? null, enabled: !!connection.is_enabled, canReply } },
-      update: { value: { id: connectionId, ownerId: connection.user?.id ?? null, enabled: !!connection.is_enabled, canReply } },
+      create: {
+        key: `telegram-business:${connectionId}`,
+        value: {
+          id: connectionId,
+          ownerId: connection.user?.id ?? null,
+          enabled: !!connection.is_enabled,
+          canReply,
+        },
+      },
+      update: {
+        value: {
+          id: connectionId,
+          ownerId: connection.user?.id ?? null,
+          enabled: !!connection.is_enabled,
+          canReply,
+        },
+      },
     });
     return;
   }
-  const info = await tgCall<{ url?: string; last_error_date?: number; pending_update_count?: number }>("getWebhookInfo", {}, [10_000]);
+  const info = await tgCall<{
+    url?: string;
+    last_error_date?: number;
+    pending_update_count?: number;
+  }>("getWebhookInfo", {}, [10_000]);
   if (telegramWebhookMode()) {
     const base = process.env.PUBLIC_API_URL;
     const secret = process.env.INBOX_WEBHOOK_SECRET;
     if (!base || !secret) throw new Error("Не задан адрес или секрет Telegram");
     const expected = `${base.replace(/\/$/, "")}/api/inbox/telegram?secret=${encodeURIComponent(secret)}`;
     if (info.url !== expected) {
-      await tgCall("setWebhook", { url: expected, allowed_updates: ALLOWED_UPDATES }, [10_000]);
-    } else if (info.last_error_date && info.last_error_date * 1000 > Date.now() - 300_000 && info.pending_update_count)
+      await tgCall(
+        "setWebhook",
+        { url: expected, allowed_updates: ALLOWED_UPDATES },
+        [10_000],
+      );
+    } else if (
+      info.last_error_date &&
+      info.last_error_date * 1000 > Date.now() - 300_000 &&
+      info.pending_update_count
+    )
       throw new Error("Telegram не может доставить входящие сообщения");
   } else if (info.url) await tgCall("deleteWebhook", {}, [10_000]);
 }

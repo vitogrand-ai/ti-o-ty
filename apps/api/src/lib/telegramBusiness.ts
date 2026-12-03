@@ -35,3 +35,33 @@ export function businessDirection(
 export function isBusinessPeerInvalid(err: unknown): boolean {
   return String(err).includes("BUSINESS_PEER_INVALID");
 }
+
+export const TELEGRAM_REPLY_WINDOW_MESSAGE =
+  "Telegram разрешает бизнес-боту отвечать только в течение 24 часов после сообщения клиента. Ответьте из приложения Telegram или дождитесь нового сообщения клиента.";
+
+/** Исходящие сообщения не продлевают срок ответа бизнес-бота. */
+export function businessReplyAvailability(
+  lastIncomingAt: Date | null,
+  now = Date.now(),
+) {
+  const timestamp = lastIncomingAt?.getTime();
+  const expiresAt =
+    timestamp !== undefined && Number.isFinite(timestamp)
+      ? timestamp + 24 * 60 * 60 * 1000
+      : null;
+  const allowed = expiresAt !== null && now < expiresAt;
+  return {
+    allowed,
+    reason: allowed ? null : TELEGRAM_REPLY_WINDOW_MESSAGE,
+    expiresAt: expiresAt === null ? null : new Date(expiresAt).toISOString(),
+  };
+}
+
+/** Ограничение отдельного диалога не означает отказ всего канала. */
+export function businessSendError(error: unknown): Error {
+  return String(error).includes("BUSINESS_PEER_USAGE_MISSING")
+    ? new Error(TELEGRAM_REPLY_WINDOW_MESSAGE)
+    : error instanceof Error
+      ? error
+      : new Error(String(error));
+}

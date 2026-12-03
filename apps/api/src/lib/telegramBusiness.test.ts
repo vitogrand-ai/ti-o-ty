@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { businessDirection, isBusinessPeerInvalid } from "./telegramBusiness";
+import {
+  businessDirection,
+  businessReplyAvailability,
+  businessSendError,
+  isBusinessPeerInvalid,
+  TELEGRAM_REPLY_WINDOW_MESSAGE,
+} from "./telegramBusiness";
 
 describe("businessDirection", () => {
   const chat = { id: 100, type: "private" };
@@ -21,6 +27,40 @@ describe("businessDirection", () => {
   test("без автора — входящее", () => {
     expect(businessDirection({ chat }, null)).toBe("IN");
     expect(businessDirection(null, null)).toBe("IN");
+  });
+});
+
+describe("businessReplyAvailability", () => {
+  const incoming = new Date("2026-12-03T10:00:00Z");
+  const limit = incoming.getTime() + 24 * 60 * 60 * 1000;
+
+  test("новое сообщение клиента открывает срок ответа", () => {
+    expect(businessReplyAvailability(incoming, limit - 1).allowed).toBe(true);
+    expect(businessReplyAvailability(incoming, limit - 1).reason).toBeNull();
+  });
+
+  test("ровно через 24 часа ответ закрывается", () => {
+    expect(businessReplyAvailability(incoming, limit)).toEqual({
+      allowed: false,
+      reason: TELEGRAM_REPLY_WINDOW_MESSAGE,
+      expiresAt: "2026-12-04T10:00:00.000Z",
+    });
+  });
+
+  test("без сообщения клиента срок ответа не открыт", () => {
+    expect(businessReplyAvailability(null, limit).allowed).toBe(false);
+    expect(
+      businessReplyAvailability(new Date("invalid"), limit).expiresAt,
+    ).toBeNull();
+  });
+
+  test("ошибка срока ответа получает понятное объяснение", () => {
+    expect(
+      businessSendError(new Error("400 BUSINESS_PEER_USAGE_MISSING")).message,
+    ).toBe(TELEGRAM_REPLY_WINDOW_MESSAGE);
+    const other = new Error("BUSINESS_PEER_INVALID");
+    expect(businessSendError(other)).toBe(other);
+    expect(businessSendError("network").message).toBe("network");
   });
 });
 
