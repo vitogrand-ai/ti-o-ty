@@ -59,6 +59,9 @@ jobs:
       - name: Проверка типов
         run: bun run typecheck
 
+      - name: Проверки исполнителя IT-заявок
+        run: node --test deploy/it-source.test.mjs .github/scripts/it-codex-policy.test.mjs
+
       - name: Тесты + покрытие (порог-«храповик» в apps/api/bunfig.toml)
         run: bun run test:coverage
 

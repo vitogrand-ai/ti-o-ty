@@ -25,6 +25,7 @@ CRM → Очередь → tiocrm-it-worker → Изолированный Codex
 
 Служба: `deploy/tiocrm-it-worker.service`.
 Исполнитель: `deploy/it-subscription-worker.mjs`.
+Загрузчик исходников: `deploy/it-source.mjs`. Устанавливайте его рядом с исполнителем.
 Изоляция: `deploy/it-sandbox.py`, устанавливаемый как `/usr/local/sbin/tiocrm-it-sandbox`.
 Помощник принимает только `login-status` или каталог задания `/tmp/tiocrm-it-*`, принадлежащий службе.
 Он создаёт временную среду systemd с отдельной файловой системой и пользователем.
@@ -93,6 +94,7 @@ IT_WORKER_TOKEN=<отдельный случайный секрет длиной
 bun run typecheck
 bun run --cwd apps/api test ./src/lib/itTickets.test.ts
 node --test .github/scripts/it-codex-policy.test.mjs
+node --test deploy/it-source.test.mjs
 bun run test:integration
 bun run --cwd apps/web build
 ```
@@ -132,3 +134,11 @@ sudo python3 deploy/verify-it-sandbox.py --model
 Она проверяет изоляцию, выполнение команды и изменение синтетического файла через Codex.
 Без `--model` проверка не вызывает модель. Она проверяет файловую систему и сетевую изоляцию.
 Успешная авторизация сама по себе не подтверждает работоспособность команд Codex.
+
+### Загрузка GitHub завершилась по таймауту
+
+Исполнитель получает согласованный commit напрямую через HTTP/1.1. При сетевом сбое он делает не более трёх попыток.
+Загруженные версии остаются в `repository-cache` внутри домашнего каталога `tiocrm-it-worker`.
+Повторная подготовка и отдельные проверки используют этот кеш без сети.
+Кеш находится вне среды модели и не содержит рабочие данные CRM или авторизацию Codex.
+При полном сбое загрузки отчёт прямо указывает этап GitHub. Исполнитель не запускает модель и не меняет согласованную версию задания.

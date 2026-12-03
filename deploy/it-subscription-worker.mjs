@@ -4,6 +4,7 @@ import { readFile, writeFile, mkdir, mkdtemp, copyFile, cp, rm } from "node:fs/p
 import { resolve, join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { loadItSource } from "./it-source.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const control = resolve(root, "../.github/scripts/it-codex-control.mjs");
@@ -34,8 +35,9 @@ function run(args, cwd, env, timeout = 120_000, input) {
     const child = spawn(args[0], args.slice(1), { cwd, env, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
     let output = "";
     let settled = false;
+    let timedOut = false;
     const stop = () => { try { process.kill(process.platform === "win32" ? child.pid : -child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); } };
-    const timer = setTimeout(stop, timeout);
+    const timer = setTimeout(() => { timedOut = true; stop(); }, timeout);
     const collect = data => { if (output.length < 2_000_000) output += data.toString(); else stop(); };
     child.stdout.on("data", collect);
     child.stderr.on("data", collect);
@@ -44,7 +46,7 @@ function run(args, cwd, env, timeout = 120_000, input) {
       clearTimeout(timer);
       if (settled) return;
       if (code === 0) resolvePromise(output);
-      else reject(new Error(`${args[0]} завершился с кодом ${code}: ${output.slice(-1200)}`));
+      else reject(new Error(`${args[0]} ${timedOut ? `превысил время ожидания ${Math.round(timeout / 1000)} с` : `завершился с кодом ${code}`}: ${output.slice(-1200)}`));
     });
     child.stdin.on("error", () => {});
     child.stdin.end(input);
@@ -69,11 +71,8 @@ async function authenticated() {
 }
 
 async function clone(checkout, commit, temporary) {
-  if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error("Некорректная версия кода");
   const env = safeEnv(join(temporary, "it-home"), temporary);
-  await run(["git", "-c", "core.hooksPath=/dev/null", "clone", "--no-checkout", "--depth", "1", "--branch", ref, `https://github.com/${repo}.git`, checkout], temporary, env);
-  await run(["git", "-c", "core.hooksPath=/dev/null", "fetch", "--depth", "1", "origin", commit], checkout, env);
-  await run(["git", "-c", "core.hooksPath=/dev/null", "checkout", "--detach", commit], checkout, env);
+  await loadItSource(checkout, commit, { repo, home: process.env.HOME, env, run });
 }
 
 async function execute(job) {
