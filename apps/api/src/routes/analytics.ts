@@ -8,6 +8,7 @@ import {
   COMPLAINT_OPEN_STATUSES,
   complaintRate,
   npsScore as npsValue,
+  round2,
 } from "@crmbase/shared";
 import { Hono } from "hono";
 import { requireAuth, requireManager } from "../auth";
@@ -114,10 +115,12 @@ analytics.get("/summary", async (c) => {
   const createdAt = period(c);
   const closedAt = period(c);
   const hasPeriod = Object.keys(createdAt).length > 0;
+  const acceptedOrders = revenueWhere(closedAt, hasPeriod);
 
   const [
     byKind,
     wonAgg,
+    courierAgg,
     paymentsAgg,
     newClients,
     overdueTasks,
@@ -141,9 +144,16 @@ analytics.get("/summary", async (c) => {
     }),
     // Выручка периода: заказы, принятые в работу (см. revenueWhere)
     prisma.deal.aggregate({
-      where: revenueWhere(closedAt, hasPeriod),
+      where: acceptedOrders,
       _sum: { amount: true, contractorSum: true },
       _count: { _all: true },
+    }),
+    prisma.deal.aggregate({
+      where: {
+        ...acceptedOrders,
+        deliveryType: { in: ["Курьер", "Яндекс"] },
+      },
+      _sum: { pickupCost: true, deliveryCost: true },
     }),
     prisma.payment.aggregate({
       where: { ...(hasPeriod ? { paidAt: period(c) } : {}) },
@@ -281,6 +291,10 @@ analytics.get("/summary", async (c) => {
   const wonCount = wonAgg._count._all;
   const wonAmount = wonAgg._sum.amount?.toNumber() ?? 0;
   const wonContractorSum = wonAgg._sum.contractorSum?.toNumber() ?? 0;
+  const courierCostsSum = round2(
+    (courierAgg._sum.pickupCost?.toNumber() ?? 0) +
+      (courierAgg._sum.deliveryCost?.toNumber() ?? 0),
+  );
 
   // Жалобы (доработка 7, п. 8). Плитка появляется только при включённом
   // модуле: пока он выключен, отдаём null, и дашборд её не рисует — пустой
@@ -307,13 +321,14 @@ analytics.get("/summary", async (c) => {
     requests,
     assessmentConfigured: assessment.length > 0,
     wonAmount,
-    // Прибыль = выручка минус все статьи расходов и расчёты с цехом
-    profit:
-      Math.round((wonAmount - wonContractorSum - expensesSum) * 100) / 100,
+    profit: round2(
+      wonAmount - wonContractorSum - expensesSum - courierCostsSum,
+    ),
     marginalProfit: Math.round((wonAmount - wonContractorSum) * 100) / 100,
     wonContractorSum,
     /** Все статьи расходов за месяцы периода — вычтены из прибыли */
     expensesSum,
+    courierCostsSum,
     // Сколько заказов дало выручку периода (приняты в работу)
     wonCount,
     avgCheck: wonCount ? Math.round(wonAmount / wonCount) : 0,

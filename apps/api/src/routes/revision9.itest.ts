@@ -332,6 +332,47 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       expect(rows[0].referralRevenue).toBe(0);
       expect((await request("/partners?from=не-дата")).status).toBe(400);
     });
+    it("вычитает курьерские затраты по заказам, принятым за период", async () => {
+      const acceptedAt = new Date("2026-12-03T10:00:00Z");
+      await deal({
+        acceptedAt,
+        deliveryType: "Курьер",
+        pickupCost: 125.25,
+        deliveryCost: 200.5,
+        contractorSum: 250,
+      });
+      await deal({ acceptedAt, deliveryType: "Яндекс", deliveryCost: 174.25 });
+      await deal({ acceptedAt, deliveryType: "СДЭК", deliveryCost: 900 });
+      await deal({ acceptedAt, deliveryType: "Курьер" });
+      await deal({
+        acceptedAt,
+        stageId: base.stages.LOST.id,
+        deliveryType: "Курьер",
+        deliveryCost: 900,
+      });
+      await deal({
+        acceptedAt: new Date("2026-11-30T10:00:00Z"),
+        deliveryType: "Яндекс",
+        deliveryCost: 900,
+      });
+      await prisma.expense.create({
+        data: { period: "2026-12", category: "Аренда", amount: 300 },
+      });
+
+      const response = await request(
+        "/analytics/summary?from=2026-12-01&to=2026-12-31",
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        wonAmount: 4000,
+        wonContractorSum: 250,
+        expensesSum: 300,
+        courierCostsSum: 500,
+        profit: 2950,
+        marginalProfit: 3750,
+      });
+    });
+
     it("не считает обращение до оценки; записывает оценку даже при выключенных рассылках", async () => {
       const d = await deal();
       expect(

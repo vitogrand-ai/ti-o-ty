@@ -156,7 +156,8 @@ function DashboardContent() {
             прошлых периодов.
           </p>
           <p>
-            Прибыль — выручка минус расчёты с цехом и расходы выбранных месяцев.
+            Прибыль — выручка минус расчёты с цехом, расходы выбранных месяцев и
+            стоимость вывоза и доставки курьером и Яндексом по принятым заказам.
             Средний чек — выручка, делённая на число принятых заказов.
           </p>
           <p>
@@ -180,15 +181,15 @@ function DashboardContent() {
           hint={`${num(s?.wonCount ?? 0)} принято в работу за период`}
           accent="emerald"
         />
-        {/* Прибыль = выручка минус все статьи расходов и расчёты с цехом.
-            Подпись перечисляет вычтенное: расходы помесячные, и по короткому
-            фильтру (день, неделя) вычитается месяц целиком */}
         <StatCard
           label="Прибыль"
           value={money(s?.profit ?? 0)}
           hint={
-            (s?.expensesSum ?? 0) + (s?.wonContractorSum ?? 0) > 0
-              ? `минус расходы ${money(s?.expensesSum ?? 0)} и цех ${money(s?.wonContractorSum ?? 0)}`
+            (s?.expensesSum ?? 0) +
+              (s?.wonContractorSum ?? 0) +
+              (s?.courierCostsSum ?? 0) >
+            0
+              ? `минус расходы ${money(s?.expensesSum ?? 0)}, цех ${money(s?.wonContractorSum ?? 0)}, курьеры ${money(s?.courierCostsSum ?? 0)}`
               : "расходы за период не внесены"
           }
           accent="amber"

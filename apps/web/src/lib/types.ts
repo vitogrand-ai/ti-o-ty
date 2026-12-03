@@ -435,9 +435,10 @@ export interface Summary {
   wonAmount: number;
   /** Все статьи расходов за месяцы периода — вычтены из прибыли */
   expensesSum: number;
+  courierCostsSum: number;
   /** Сколько заказов дало эту выручку */
   wonCount: number;
-  /** Выручка минус все статьи расходов и расчёты с цехом */
+  /** Выручка минус статьи расходов, расчёты с цехом и курьерские затраты */
   profit: number;
   wonContractorSum: number;
   avgCheck: number;
