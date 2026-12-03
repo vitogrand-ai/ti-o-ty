@@ -111,6 +111,7 @@ enum PartnerKind {
 
 /// Сотрудник CRM
 model User {
+  itTickets ItTicket[]
   shifts UserShift[]
   staffNotifications StaffNotification[]
   id            String   @id @default(cuid())
@@ -1076,4 +1077,84 @@ model StaffNotification {
   readAt DateTime?
   createdAt DateTime @default(now())
   @@index([userId, readAt, createdAt])
+}
+
+/// Обращение сотрудника. Запуск ИИ создаёт неизменяемый снимок в ItRun.
+model ItTicket {
+  id             String   @id @default(cuid())
+  number         Int      @unique @default(autoincrement())
+  authorId       String
+  author         User     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  title          String
+  category       String
+  section        String
+  description    String
+  expectedResult String   @default("")
+  priority       String   @default("NORMAL")
+  pagePath       String?
+  status         String   @default("NEW")
+  revision       Int      @default(1)
+  resolution     String?
+  attachments    ItAttachment[]
+  comments       ItComment[]
+  runs           ItRun[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([authorId, createdAt])
+  @@index([status, createdAt])
+}
+
+/// Скриншоты закрыты авторизацией; общедоступных URL нет.
+model ItAttachment {
+  id        String   @id @default(cuid())
+  ticketId  String
+  ticket    ItTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  name      String
+  mime      String
+  size      Int
+  data      Bytes
+
+  @@index([ticketId])
+}
+
+model ItComment {
+  id         String   @id @default(cuid())
+  ticketId   String
+  ticket     ItTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorId   String
+  authorName String
+  text       String
+  createdAt  DateTime @default(now())
+
+  @@index([ticketId, createdAt])
+}
+
+model ItRun {
+  reviewStatus   String?
+  reviewedBy     String?
+  reviewedAt     DateTime?
+  prExecutionId  String?
+  pullRequestUrl String?
+  id          String   @id @default(cuid())
+  ticketId    String
+  ticket      ItTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  revision    Int
+  approvedBy  String
+  task        String
+  // Ключ из IT_AI_MODELS (@crmbase/shared); null у старых запусков — Codex
+  model       String?
+  snapshot    Json
+  baseCommit  String
+  status      String   @default("QUEUED")
+  executionId String?
+  summary     String?
+  patch       String?
+  checks      Json     @default("[]")
+  createdAt   DateTime @default(now())
+  startedAt   DateTime?
+  finishedAt  DateTime?
+
+  @@index([status, createdAt])
+  @@index([ticketId, createdAt])
 }

@@ -1,0 +1,24 @@
+[Unit]
+Description=Ти-О-Ту: исполнитель IT-заявок Codex по подписке
+After=network-online.target tiocrm-api.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tiocrm-it-worker
+Group=tiocrm-it-worker
+WorkingDirectory=/opt/tiocrm-it
+EnvironmentFile=/etc/tiocrm/it-worker.env
+Environment=HOME=/var/lib/tiocrm-it-worker
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/local/bin/bun /opt/tiocrm-it/deploy/it-subscription-worker.mjs
+Restart=on-failure
+RestartSec=10
+UMask=0077
+PrivateTmp=false
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/tiocrm-it-worker /tmp
+
+[Install]
+WantedBy=multi-user.target

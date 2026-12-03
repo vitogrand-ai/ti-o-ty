@@ -6,6 +6,8 @@
  * сообщение сохраняется, но наружу не уходит.
  */
 import type { ChannelType } from "@crmbase/shared";
+import { messengerHealth } from "../lib/messengerHealth";
+import { startMessengerMonitor } from "./monitor";
 import { avitoConfigured, sendAvito, startAvitoPolling } from "./avito";
 import { mailConfigured, sendEmail, startMailPolling } from "./email";
 import { maxConfigured, sendMax, startMaxPolling } from "./max";
@@ -18,7 +20,6 @@ import {
 } from "./telegram";
 import { sendVk, startVkPolling, vkConfigured } from "./vk";
 import {
-  registerWazzupWebhook,
   sendWazzup,
   sendWazzupInstagram,
   wazzupConfigured,
@@ -38,7 +39,7 @@ export interface ChannelConnector {
 
 export const CONNECTORS: Record<ChannelType, ChannelConnector> = {
   TELEGRAM: {
-    isConfigured: telegramConfigured,
+    isConfigured: () => telegramConfigured() || wazzupConfigured(),
     send: sendTelegram,
     intake: telegramWebhookMode() ? "webhook" : "poll",
   },
@@ -78,6 +79,7 @@ export function channelsStatus() {
     configured: c.isConfigured(),
     canSend: !!c.send,
     intake: c.intake,
+    health: messengerHealth(channel),
   }));
 }
 
@@ -92,6 +94,6 @@ export function startConnectors(): void {
   startAvitoPolling();
   startMaxPolling();
   // Каналы на вебхуках — сообщаем им наш публичный адрес
-  void registerWazzupWebhook();
+  startMessengerMonitor();
   void registerTelegramWebhook();
 }

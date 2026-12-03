@@ -1,0 +1,91 @@
+name: IT · Принятое исправление
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: ID результата, принятого администратором CRM
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: it-pr-${{ inputs.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  claim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      base_commit: ${{ steps.claim.outputs.base_commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Проверить подтверждение администратора
+        id: claim
+        env:
+          IT_CRM_URL: ${{ vars.IT_CRM_URL }}
+          IT_WORKER_TOKEN: ${{ secrets.IT_WORKER_TOKEN }}
+          IT_RUN_ID: ${{ inputs.run_id }}
+          IT_EXECUTION_ID: ${{ github.run_id }}
+        run: node .github/scripts/it-codex-control.mjs pr-claim
+      - uses: actions/upload-artifact@v4
+        with:
+          name: it-accepted
+          path: ${{ runner.temp }}/it-accepted.json
+          retention-days: 1
+
+  pull-request:
+    needs: claim
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.claim.outputs.base_commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: it-accepted
+          path: ${{ runner.temp }}/it-accepted
+      # Здесь ИИ не запускается. Скрипт применяет уже проверенные изменения.
+      - name: Создать отдельную ветку и запрос на включение изменений
+        env:
+          IT_GITHUB_TOKEN: ${{ github.token }}
+          IT_GITHUB_BASE: ${{ vars.IT_GITHUB_BASE || github.event.repository.default_branch }}
+        run: node .github/scripts/it-codex-control.mjs pr
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: it-pr-result
+          path: ${{ runner.temp }}/it-pr-result.json
+          retention-days: 3
+
+  report:
+    needs: [claim, pull-request]
+    if: ${{ always() && needs.claim.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: it-pr-result
+          path: ${{ runner.temp }}/it-pr-result
+      - name: Вернуть ссылку в CRM
+        env:
+          IT_CRM_URL: ${{ vars.IT_CRM_URL }}
+          IT_WORKER_TOKEN: ${{ secrets.IT_WORKER_TOKEN }}
+          IT_RUN_ID: ${{ inputs.run_id }}
+          IT_EXECUTION_ID: ${{ github.run_id }}
+        run: node .github/scripts/it-codex-control.mjs pr-report

@@ -8,6 +8,9 @@ import { ZodError } from "zod";
 import { auditMiddleware } from "./audit";
 import { prisma } from "./db";
 import { log } from "./lib/log";
+import { itTickets } from "./routes/itTickets";
+import { itWorker } from "./routes/itWorker";
+import { messengerHealth } from "./lib/messengerHealth";
 import { redactSecrets } from "./lib/logRedact";
 
 import { analytics } from "./routes/analytics";
@@ -128,6 +131,11 @@ export function createApp(opts: AppOptions = {}): Hono {
   app.get("/", (c) => c.json({ name: "Ти-О-Ту CRM API", status: "ok" }));
   // Liveness: процесс жив (для рестарт-политики systemd).
   app.get("/health", (c) => c.json({ status: "ok" }));
+  // Для внешнего контроля: только итог без причин, ключей и данных клиентов.
+  app.get("/health/channels", (c) => {
+    const healthy = ["TELEGRAM", "WHATSAPP", "MAX"].every(channel => messengerHealth(channel)?.status === "ok");
+    return c.json({ status: healthy ? "ok" : "degraded" }, healthy ? 200 : 503);
+  });
   // Readiness: сервис реально готов — БД отвечает.
   app.get("/health/ready", async (c) => {
     try {
@@ -142,6 +150,8 @@ export function createApp(opts: AppOptions = {}): Hono {
   if (useAudit) app.use("/api/*", auditMiddleware);
 
   const api = app.basePath("/api");
+  api.route("/it-tickets", itTickets);
+  api.route("/it-worker", itWorker);
 
   // Публичный роут авторизации (логин). Защита остальных групп — внутри их роутеров.
   api.route("/auth", auth);

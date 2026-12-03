@@ -587,17 +587,21 @@ function ChannelsStatus() {
               </p>
               <p className="text-xs text-ink-900/40">
                 {INTAKE_LABELS[ch.intake]}
-                {ch.canSend ? " · можно отвечать" : " · только приём"}
+                {ch.canSend ? " · отправка поддерживается" : " · только приём"}
               </p>
+              {ch.health && <p className="mt-1 text-xs text-ink-900/80">{ch.health.issue}. {ch.health.action}</p>}
+              {ch.health?.checkedAt && <p className="mt-1 text-xs text-ink-900/60">Проверено: {new Date(ch.health.checkedAt).toLocaleString("ru-RU")}</p>}
             </div>
             <span
               className={
-                ch.configured
+                ch.health && ch.health.status !== "ok"
+                  ? "shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900"
+                  : ch.configured
                   ? "shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700"
                   : "shrink-0 rounded-full bg-sand-100 px-2.5 py-1 text-xs text-ink-900/45"
               }
             >
-              {ch.configured ? "подключён" : "нет ключей"}
+              {ch.health ? ({ ok: "связь проверена", warning: "внимание", error: "сбой", unknown: "проверяем" }[ch.health.status]) : ch.configured ? "ключи заданы" : "нет ключей"}
             </span>
           </div>
         ))}

@@ -97,6 +97,7 @@ const NAV: NavItem[] = [
     section: "settings",
   },
   { to: "/help", label: "Справка", icon: <IconDoc />, section: "help" },
+  { to: "/it-tickets", label: "Заявки в IT", icon: <IconWrench />, section: "itTickets" },
   { to: "/albums", label: "Альбомы", icon: <IconBox />, section: "albums" },
   { to: "/audit", label: "Журнал", icon: <IconHistory />, section: "audit" },
 ];
@@ -181,7 +182,7 @@ export function Layout() {
           </div>
         </div>
 
-        <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+        <nav className="sidebar-nav flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" aria-label="Основное меню">
           {nav.map((item) => {
             const active =
               item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);

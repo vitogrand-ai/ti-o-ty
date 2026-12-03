@@ -76,6 +76,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
  * и проверок на API. Раздел доступен, если роль есть в списке.
  */
 export const ROLE_ACCESS: Record<string, Role[]> = {
+  itTickets: Role.options,
   help: Role.options,
   albums: ["ADMIN", "DIRECTOR", "MANAGER"],
   // Дашборд построен на /api/analytics (закрыт requireManager),
@@ -1668,3 +1669,4 @@ export function clientStageHint(
 export * from "./dorabotka7";
 
 export * from "./customerCare";
+export * from "./itTickets";

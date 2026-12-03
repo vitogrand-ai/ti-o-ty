@@ -1,0 +1,185 @@
+name: IT · Codex
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: ID согласованного запуска из CRM
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: it-codex-${{ inputs.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  claim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      base_commit: ${{ steps.claim.outputs.base_commit }}
+      provider: ${{ steps.claim.outputs.provider }}
+      model: ${{ steps.claim.outputs.model }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Забрать только согласованное задание
+        id: claim
+        env:
+          IT_CRM_URL: ${{ vars.IT_CRM_URL }}
+          IT_WORKER_TOKEN: ${{ secrets.IT_WORKER_TOKEN }}
+          IT_RUN_ID: ${{ inputs.run_id }}
+          IT_EXECUTION_ID: ${{ github.run_id }}
+        run: node .github/scripts/it-codex-control.mjs claim
+      - uses: actions/upload-artifact@v4
+        with:
+          name: it-input
+          path: ${{ runner.temp }}/it-input.json
+          retention-days: 1
+
+  code:
+    needs: claim
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.claim.outputs.base_commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: it-input
+          path: ${{ runner.temp }}/it-input
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Подготовить копию без секретов, базы и файлов сотрудников
+        id: prepare
+        env:
+          IT_SANITIZE_CHECKOUT: '1'
+        run: node .github/scripts/it-codex-control.mjs prepare
+      - name: Подготовить зависимости без выполнения скриптов пакетов
+        working-directory: ${{ runner.temp }}/it-source
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Выполнить задание в ограниченной среде (Codex)
+        id: codex
+        if: needs.claim.outputs.provider == 'openai'
+        uses: openai/codex-action@v1
+        with:
+          openai-api-key: ${{ secrets.IT_OPENAI_API_KEY }}
+          model: ${{ vars.IT_CODEX_MODEL }}
+          prompt-file: ${{ runner.temp }}/it-prompt.txt
+          output-file: ${{ runner.temp }}/it-summary.txt
+          working-directory: ${{ runner.temp }}/it-source
+          permission-profile: ":workspace"
+          safety-strategy: drop-sudo
+          codex-args: ${{ steps.prepare.outputs.image_args }}
+      # Claude, Qwen, DeepSeek: Claude Code CLI. Для OpenRouter он ходит на его
+      # Anthropic-совместимый адрес, поэтому один исполнитель обслуживает все модели.
+      - name: Установить Claude Code
+        if: needs.claim.outputs.provider != 'openai'
+        run: npm install --prefix "$RUNNER_TEMP/it-claude" --no-audit --no-fund @anthropic-ai/claude-code@2.1.326
+      - name: Убрать sudo перед запуском ИИ
+        if: needs.claim.outputs.provider != 'openai'
+        run: |
+          sudo rm -f /etc/sudoers.d/runner
+          if sudo -n true 2>/dev/null; then echo "sudo ещё доступен"; exit 1; fi
+      - name: Выполнить задание в ограниченной среде (Claude Code)
+        id: claude
+        if: needs.claim.outputs.provider != 'openai'
+        working-directory: ${{ runner.temp }}/it-source
+        env:
+          IT_MODEL: ${{ needs.claim.outputs.model }}
+          # Claude: сначала подписка (токен из `claude setup-token`), API-ключ — запасной
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.claim.outputs.provider == 'anthropic' && secrets.IT_CLAUDE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: ${{ needs.claim.outputs.provider == 'anthropic' && secrets.IT_ANTHROPIC_API_KEY || '' }}
+          ANTHROPIC_AUTH_TOKEN: ${{ needs.claim.outputs.provider == 'openrouter' && secrets.IT_OPENROUTER_API_KEY || '' }}
+          ANTHROPIC_BASE_URL: ${{ needs.claim.outputs.provider == 'openrouter' && 'https://openrouter.ai/api' || '' }}
+          # Фоновые мелкие запросы Claude Code идут в ту же модель, а не в Haiku
+          ANTHROPIC_DEFAULT_HAIKU_MODEL: ${{ needs.claim.outputs.model }}
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
+          DISABLE_AUTOUPDATER: '1'
+        run: |
+          [ -n "$CLAUDE_CODE_OAUTH_TOKEN$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN" ] || { echo "Нет ключа для провайдера ${{ needs.claim.outputs.provider }}" > "$RUNNER_TEMP/it-summary.txt"; exit 1; }
+          if [ -n "$ANTHROPIC_BASE_URL" ]; then
+            # OpenRouter: ключ в AUTH_TOKEN, ANTHROPIC_API_KEY остаётся пустым
+            unset CLAUDE_CODE_OAUTH_TOKEN
+          elif [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            # Подписка Claude: платный ключ убираем, иначе Claude Code возьмёт его
+            unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL
+          else
+            unset CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL
+          fi
+          "$RUNNER_TEMP/it-claude/node_modules/.bin/claude" -p \
+            --model "$IT_MODEL" \
+            --output-format text \
+            --permission-mode acceptEdits \
+            --add-dir "$RUNNER_TEMP/it-images" \
+            --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "Bash(bun:*)" "Bash(bunx:*)" "Bash(git diff:*)" "Bash(git status:*)" \
+            < "$RUNNER_TEMP/it-prompt.txt" > "$RUNNER_TEMP/it-summary.txt"
+      - name: Собрать изменения для независимой проверки
+        if: always()
+        env:
+          IT_CODEX_OUTCOME: ${{ steps.codex.outcome == 'skipped' && steps.claude.outcome || steps.codex.outcome }}
+        run: node "$RUNNER_TEMP/it-control/it-codex-control.mjs" collect
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: it-generated
+          path: ${{ runner.temp }}/it-generated.json
+          retention-days: 3
+
+  check:
+    needs: [claim, code]
+    if: ${{ always() && needs.claim.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.claim.outputs.base_commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: it-generated
+          path: ${{ runner.temp }}/it-generated
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Проверить изменения без ключей ИИ и доступа к CRM
+        env:
+          IT_SANITIZE_CHECKOUT: '1'
+        run: node .github/scripts/it-codex-control.mjs check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: it-checked
+          path: ${{ runner.temp }}/it-checked.json
+          retention-days: 3
+
+  report:
+    needs: [claim, code, check]
+    if: ${{ always() && needs.claim.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: it-checked
+          path: ${{ runner.temp }}/it-checked
+      - name: Вернуть отчёт в CRM
+        env:
+          IT_CRM_URL: ${{ vars.IT_CRM_URL }}
+          IT_WORKER_TOKEN: ${{ secrets.IT_WORKER_TOKEN }}
+          IT_RUN_ID: ${{ inputs.run_id }}
+          IT_EXECUTION_ID: ${{ github.run_id }}
+        run: node .github/scripts/it-codex-control.mjs report

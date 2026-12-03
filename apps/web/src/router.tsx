@@ -226,6 +226,14 @@ const helpRoute = createRoute({
   path: "/help",
   component: lazyRouteComponent(() => import("./pages/HelpPage"), "HelpPage"),
 });
+const itTicketsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/it-tickets",
+  component: lazyRouteComponent(() => import("./pages/ItTicketsPage"), "ItTicketsPage"),
+  validateSearch: (s: Record<string, unknown>): { open?: string } => ({
+    open: typeof s.open === "string" ? s.open : undefined,
+  }),
+});
 const albumsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/albums",
@@ -235,6 +243,7 @@ const albumsRoute = createRoute({
   ),
 });
 const routeTree = rootRoute.addChildren([
+  itTicketsRoute,
   helpRoute,
   albumsRoute,
   indexRoute,

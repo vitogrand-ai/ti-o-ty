@@ -24,7 +24,7 @@ const API = "https://api.wazzup24.com/v3";
 
 export const wazzupConfigured = () => !!process.env.WAZZUP_API_KEY;
 
-async function wazzupCall<T = unknown>(
+export async function wazzupCall<T = unknown>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
@@ -33,6 +33,7 @@ async function wazzupCall<T = unknown>(
 
   const res = await fetch(`${API}${path}`, {
     ...init,
+    signal: init.signal ?? AbortSignal.timeout(15_000),
     headers: {
       Authorization: `Bearer ${key}`,
       "Content-Type": "application/json",
@@ -40,7 +41,14 @@ async function wazzupCall<T = unknown>(
     },
   });
   const text = await res.text();
-  if (!res.ok) throw new Error(`Wazzup ${path}: ${res.status} ${text}`);
+  if (!res.ok) {
+    let code = "";
+    try {
+      const error = JSON.parse(text)?.error;
+      if (typeof error === "string" && /^[A-Z_0-9]+$/.test(error)) code = error;
+    } catch { /* Ответ провайдера может быть HTML. */ }
+    throw new Error(`Wazzup ${path}: ${res.status} ${code}`.trim());
+  }
   // Некоторые ручки (PATCH /webhooks) отвечают голой строкой «OK», а не JSON
   try {
     return (text ? JSON.parse(text) : null) as T;
@@ -76,7 +84,7 @@ async function resolveChannelId(
   }[transport];
   if (fromEnv) return fromEnv;
   const channels = await wazzupChannels();
-  const hit = channels.find((c) => c.transport === transport);
+  const hit = channels.find((c) => c.transport === transport && c.state === "active");
   if (!hit) throw new Error(`В кабинете Wazzup нет канала ${transport}`);
   return hit.channelId;
 }
@@ -137,9 +145,10 @@ export async function sendWazzupInstagram(chatId: string, text: string) {
  */
 export async function registerWazzupWebhook(): Promise<void> {
   const base = process.env.PUBLIC_API_URL;
-  if (!wazzupConfigured() || !base) return;
+  if (!wazzupConfigured()) return;
 
   const secret = process.env.INBOX_WEBHOOK_SECRET ?? "";
+  if (!base || !secret) throw new Error("Для Wazzup нужны PUBLIC_API_URL и INBOX_WEBHOOK_SECRET");
   const url = `${base.replace(/\/$/, "")}/api/inbox/wazzup${
     secret ? `?secret=${encodeURIComponent(secret)}` : ""
   }`;
@@ -150,6 +159,7 @@ export async function registerWazzupWebhook(): Promise<void> {
         webhooksUri: url,
         subscriptions: {
           messagesAndStatuses: true,
+          channelsUpdates: true,
           contactsAndDealsCreation: false,
         },
       }),
@@ -158,6 +168,7 @@ export async function registerWazzupWebhook(): Promise<void> {
   } catch (err) {
     // Не критично для старта API: канал просто не будет принимать входящие
     log("error", { event: "wazzupWebhookFailed", err: String(err) });
+    throw new Error("Не удалось зарегистрировать адрес доставки Wazzup");
   }
 }
 
@@ -182,6 +193,19 @@ interface WazzupMessage {
  * а не через Bot API (диалог принадлежит личному аккаунту, не боту).
  */
 export async function handleWazzupWebhook(body: unknown): Promise<number> {
+  // Сохраняем изменения авторизации в журнале. QR-коды и переписка в журнал не попадают.
+  const updates = (body as { channelsUpdates?: unknown })?.channelsUpdates;
+  if (Array.isArray(updates)) {
+    for (const update of updates) {
+      if (typeof update?.channelId !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(update.channelId) || typeof update?.state !== "string" || !/^[a-zA-Z][a-zA-Z_]{0,40}$/.test(update.state)) continue;
+      log(update.state === "active" ? "info" : "warn", {
+        event: "wazzupChannelStateChanged",
+        channelId: update.channelId,
+        state: update.state,
+        providerTimestamp: typeof update.timestamp === "number" ? update.timestamp : undefined,
+      });
+    }
+  }
   const messages = (body as { messages?: WazzupMessage[] })?.messages ?? [];
   let taken = 0;
 

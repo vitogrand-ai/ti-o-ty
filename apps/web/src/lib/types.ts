@@ -363,6 +363,12 @@ export interface DialogQuality {
 
 /** Статус канала + счётчик диалогов (чипы на странице «Диалоги», настройки) */
 export interface ChannelInfo {
+  health?: {
+    status: "ok" | "warning" | "error" | "unknown";
+    checkedAt: string | null;
+    issue: string;
+    action: string;
+  };
   channel: ChannelType;
   configured: boolean;
   canSend: boolean;

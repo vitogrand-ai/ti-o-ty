@@ -12,6 +12,7 @@
  */
 import { ingestIncoming } from "../lib/inbox";
 import { log } from "../lib/log";
+import { intakeResult, intakeStarted } from "../lib/messengerHealth";
 import { parseWazzupMaxTarget } from "../lib/wazzupMax";
 import { sendWazzupMax, wazzupConfigured } from "./wazzup";
 
@@ -34,6 +35,7 @@ export async function sendMax(chatId: string, text: string): Promise<void> {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: token },
     body: JSON.stringify({ text }),
+    signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok)
     throw new Error(
@@ -83,6 +85,7 @@ export async function handleMaxUpdate(update: any): Promise<void> {
 export function startMaxPolling(): void {
   const token = process.env.MAX_BOT_TOKEN;
   if (!token) return;
+  intakeStarted("MAX");
 
   let marker = 0;
   const loop = async () => {
@@ -99,6 +102,7 @@ export function startMaxPolling(): void {
         // Ошибка API приходит JSON-ом без updates — без проверки статуса она
         // неотличима от «нет новых сообщений», и канал молчит без следов в логах
         if (!res.ok) {
+          intakeResult("MAX", false);
           log("error", {
             event: "maxPollHttpError",
             status: res.status,
@@ -115,10 +119,13 @@ export function startMaxPolling(): void {
           } catch (err) {
             // Один плохой апдейт не должен ронять весь опрос
             log("error", { event: "maxIngestFailed", err: String(err) });
+            throw err;
           }
         }
         if (data?.marker) marker = data.marker;
+        intakeResult("MAX", true);
       } catch (err) {
+        intakeResult("MAX", false);
         log("error", { event: "maxPollFailed", err: String(err) });
         await new Promise((r) => setTimeout(r, 3000));
       }

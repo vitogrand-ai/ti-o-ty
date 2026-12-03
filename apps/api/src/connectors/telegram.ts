@@ -28,6 +28,7 @@
 import { prisma } from "../db";
 import { ingestIncoming } from "../lib/inbox";
 import { log } from "../lib/log";
+import { intakeResult, intakeStarted } from "../lib/messengerHealth";
 import { isTelegramGroup, telegramGroupIdReply } from "../lib/telegramGroup";
 import {
   businessDirection,
@@ -147,6 +148,9 @@ export async function sendTelegram(chatId: string, text: string) {
     // После переподключения бота Telegram выдаёт новый id подключения, старый
     // отвечает BUSINESS_PEER_INVALID. Используем только подключение того же владельца.
     if (!connId || !isBusinessPeerInvalid(err)) throw err;
+    let rightsError: unknown;
+    try { await checkTelegramConnection(connId); }
+    catch (error) { rightsError = error; }
     const old = await prisma.setting.findUnique({
       where: { key: `telegram-business:${connId}` },
     });
@@ -171,6 +175,7 @@ export async function sendTelegram(chatId: string, text: string) {
         (x) =>
           x.ownerId === ownerId && x.enabled && x.canReply && x.id !== connId,
       );
+    if (!fresh && rightsError) throw rightsError;
     if (!fresh)
       throw new Error(
         "Telegram не разрешает ответ в этом чате. Проверьте подключение бизнес-бота, доступ к чату и наличие сообщения клиента за последние 24 часа.",
@@ -410,6 +415,36 @@ const businessOwners = new Map<string, number>();
 export const telegramWebhookMode = () =>
   process.env.TELEGRAM_INTAKE === "webhook";
 
+/** Проверка сети, способа приёма и прав подключения без отправки сообщений. */
+export async function checkTelegramConnection(connectionId?: string): Promise<void> {
+  if (connectionId) {
+    const connection = await tgCall<{
+      id: string; user?: { id: number }; is_enabled?: boolean;
+      can_reply?: boolean; rights?: { can_reply?: boolean };
+    }>("getBusinessConnection", { business_connection_id: connectionId }, [10_000]);
+    const canReply = connection.rights?.can_reply ?? connection.can_reply ?? false;
+    if (!connection.is_enabled) throw new Error("Бизнес-бот Telegram отключён. Подключите его в настройках Telegram для бизнеса");
+    if (!canReply) throw new Error("У бизнес-бота Telegram выключено право ответа. Включите право ответа и доступ к чатам в настройках Telegram для бизнеса");
+    await prisma.setting.upsert({
+      where: { key: `telegram-business:${connectionId}` },
+      create: { key: `telegram-business:${connectionId}`, value: { id: connectionId, ownerId: connection.user?.id ?? null, enabled: !!connection.is_enabled, canReply } },
+      update: { value: { id: connectionId, ownerId: connection.user?.id ?? null, enabled: !!connection.is_enabled, canReply } },
+    });
+    return;
+  }
+  const info = await tgCall<{ url?: string; last_error_date?: number; pending_update_count?: number }>("getWebhookInfo", {}, [10_000]);
+  if (telegramWebhookMode()) {
+    const base = process.env.PUBLIC_API_URL;
+    const secret = process.env.INBOX_WEBHOOK_SECRET;
+    if (!base || !secret) throw new Error("Не задан адрес или секрет Telegram");
+    const expected = `${base.replace(/\/$/, "")}/api/inbox/telegram?secret=${encodeURIComponent(secret)}`;
+    if (info.url !== expected) {
+      await tgCall("setWebhook", { url: expected, allowed_updates: ALLOWED_UPDATES }, [10_000]);
+    } else if (info.last_error_date && info.last_error_date * 1000 > Date.now() - 300_000 && info.pending_update_count)
+      throw new Error("Telegram не может доставить входящие сообщения");
+  } else if (info.url) await tgCall("deleteWebhook", {}, [10_000]);
+}
+
 /**
  * Приём одного обновления из вебхука. Telegram повторяет доставку, пока не
  * получит 200, поэтому роут отвечает успехом даже на неизвестный тип события.
@@ -555,6 +590,7 @@ async function ingestBusiness(bm: TgMessage, edited = false) {
 export function startTelegramPolling(): void {
   // В режиме вебхука опрос не нужен: Telegram запрещает оба способа сразу
   if (!telegramConfigured() || telegramWebhookMode()) return;
+  intakeStarted("TELEGRAM");
 
   let offset = 0;
   const stopped = false;
@@ -579,18 +615,21 @@ export function startTelegramPolling(): void {
           [POLL_TIMEOUT_MS],
         );
         for (const u of updates) {
-          offset = u.update_id + 1;
           try {
             await ingestUpdate(u);
+            offset = u.update_id + 1;
           } catch (err) {
             // Одно плохое сообщение не должно ронять весь опрос
             log("error", {
               event: "telegramIngestFailed",
               err: String(err),
             });
+            throw err;
           }
         }
+        intakeResult("TELEGRAM", true);
       } catch (err) {
+        intakeResult("TELEGRAM", false);
         log("error", { event: "telegramPollFailed", err: String(err) });
         // Пауза перед повтором, чтобы не долбить API при недоступности сети
         await new Promise((r) => setTimeout(r, 5000));

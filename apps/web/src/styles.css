@@ -2,6 +2,17 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Сохраняем доступ к нижним пунктам меню без видимой полосы прокрутки. */
+.sidebar-nav {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.sidebar-nav::-webkit-scrollbar {
+  display: none;
+}
+
+
+
 @layer base {
   html {
     -webkit-font-smoothing: antialiased;

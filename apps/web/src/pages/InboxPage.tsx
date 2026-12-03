@@ -214,7 +214,7 @@ export function InboxPage() {
                   label={CHANNEL_LABELS[ch]}
                   color={CHANNEL_COLORS[ch]}
                   count={info?.conversations || undefined}
-                  connected={info?.configured}
+                  connected={info?.health ? info.health.status === "ok" : info?.configured}
                 />
               );
             })}

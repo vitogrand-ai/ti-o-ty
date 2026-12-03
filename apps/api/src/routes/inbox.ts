@@ -26,6 +26,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { type AuthUser, requireAuth, requireStaff } from "../auth";
 import { CONNECTORS, channelsStatus } from "../connectors";
+import { checkMessengers } from "../connectors/monitor";
 import { handleAvitoWebhook } from "../connectors/avito";
 import { handleMaxUpdate } from "../connectors/max";
 import { handleTelegramWebhook } from "../connectors/telegram";
@@ -169,11 +170,8 @@ inbox.post("/telegram", async (c) => {
   if (!checkWebhookSecret(process.env.INBOX_WEBHOOK_SECRET, secretFrom(c)))
     return c.json({ error: "forbidden" }, 403);
   const body = await c.req.json().catch(() => null);
-  // Ошибку гасим намеренно: на любой не-200 Telegram повторяет доставку
-  // по нарастающей и в итоге отключает вебхук.
-  await handleTelegramWebhook(body).catch((err) =>
-    log("error", { event: "telegramWebhookIngestFailed", err: String(err) }),
-  );
+  // Подтверждаем только сохранённое событие. При сбое провайдер повторит доставку.
+  await handleTelegramWebhook(body);
   return c.json({ ok: true });
 });
 
@@ -194,10 +192,7 @@ inbox.post("/max", async (c) => {
   if (!checkWebhookSecret(process.env.INBOX_WEBHOOK_SECRET, secretFrom(c)))
     return c.json({ error: "forbidden" }, 403);
   const body = await c.req.json().catch(() => null);
-  if (body)
-    await handleMaxUpdate(body).catch((err) =>
-      log("error", { event: "maxWebhookFailed", err: String(err) }),
-    );
+  if (body) await handleMaxUpdate(body);
   return c.json({ ok: true });
 });
 
@@ -238,6 +233,12 @@ inbox.post("/call", async (c) => {
 // ─────────────────── Дальше — только для операторов ───────────────────
 
 inbox.use("*", requireAuth, requireStaff);
+
+/** Повторная проверка не отправляет сообщения клиентам. */
+inbox.post("/channels/check", async (c) => {
+  await checkMessengers();
+  return c.json(channelsStatus());
+});
 
 /**
  * Статус каналов: подключён ли, как принимает входящие, можно ли отвечать,

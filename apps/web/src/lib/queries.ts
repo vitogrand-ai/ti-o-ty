@@ -1150,11 +1150,12 @@ export function useSaveNps() {
 // ───────────────────── Каналы «Диалогов» ─────────────────────
 
 /** Статус подключения каналов + счётчики диалогов (чипы, настройки) */
-export const useChannelsStatus = () =>
+export const useChannelsStatus = (enabled = true) =>
   useQuery({
     queryKey: ["inbox", "channels"],
     queryFn: () => api.get<ChannelInfo[]>("/inbox/channels"),
-    refetchInterval: 60_000,
+    enabled,
+    refetchInterval: 30_000,
   });
 
 // ─── Публичная ссылка на заказ (клиенту) ───
