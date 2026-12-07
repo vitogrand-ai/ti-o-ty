@@ -5,6 +5,7 @@ import {
   fiscalSettings,
   lostReasonsInput,
   notifySettings,
+  aiDutySettings,
 } from "@crmbase/shared";
 import { Hono } from "hono";
 import type { z } from "zod";
@@ -25,6 +26,7 @@ const VALIDATORS: Record<string, z.ZodTypeAny> = {
   // PUT настроек их можно было бы записать в обход этого сброса.
   [SETTING_KEYS.notify]: notifySettings,
   [SETTING_KEYS.fiscal]: fiscalSettings,
+  [SETTING_KEYS.aiDuty]: aiDutySettings,
 };
 
 // Чтение настроек как карты key→value (доступно управляющим ролям —

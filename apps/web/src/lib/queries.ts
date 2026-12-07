@@ -862,6 +862,29 @@ export function useSendMessage() {
   });
 }
 
+/** Состояние ИИ-помощника: есть ли ключи и что с дежурством. */
+export interface AssistStatus {
+  configured: boolean;
+  providers: { openrouter: boolean; yandex: boolean };
+  engine: { provider: "openrouter" | "yandex"; model: string } | null;
+  duty: { mode: "off" | "first" | "full"; enabled: boolean; onDuty: boolean };
+}
+
+export const useAssistStatus = () =>
+  useQuery({
+    queryKey: ["assist", "status"],
+    queryFn: () => api.get<AssistStatus>("/assist/status"),
+    staleTime: 60_000,
+  });
+
+/** Черновик ответа клиенту от ИИ — попадает в поле ввода, сам не уходит. */
+export function useAssistDraft() {
+  return useMutation({
+    mutationFn: (conversationId: string) =>
+      api.post<{ text: string }>(`/assist/draft/${conversationId}`, {}),
+  });
+}
+
 export function useMarkRead() {
   const qc = useQueryClient();
   return useMutation({
@@ -1009,7 +1032,11 @@ export function useSaveSetting() {
   return useMutation({
     mutationFn: (v: { key: string; value: unknown }) =>
       api.put(`/settings/${v.key}`, v.value),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["settings"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["settings"] });
+      // Настройка ИИ меняет провайдера и режим дежурства в статусе помощника
+      qc.invalidateQueries({ queryKey: ["assist"] });
+    },
   });
 }
 

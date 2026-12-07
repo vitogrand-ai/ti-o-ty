@@ -38,6 +38,7 @@ import {
 } from "../lib/queries";
 import { toast } from "../lib/toast";
 import { CustomerCareEditor } from "../components/CustomerCare";
+import { AiAssistEditor } from "../components/AiAssistSettings";
 import type { Pipeline, Stage } from "../lib/types";
 
 export function SettingsPage() {
@@ -61,6 +62,7 @@ export function SettingsPage() {
           <CategoriesEditor />
           <CompanyEditor />
           <ChannelsStatus />
+          <AiAssistEditor />
           {/* Выключатель всей доработки 7 — сразу под каналами,
               чтобы владелец нашёл его, не листая страницу */}
           <ModulesEditor />

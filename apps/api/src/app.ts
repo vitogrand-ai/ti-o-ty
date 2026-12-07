@@ -34,6 +34,7 @@ import { publicOrder } from "./routes/publicOrder";
 import { customerCare, careSurveyPublic } from "./routes/customerCare";
 import { search } from "./routes/search";
 import { settings } from "./routes/settings";
+import { assist } from "./routes/assist";
 import { sources } from "./routes/sources";
 import { tasks } from "./routes/tasks";
 import { users } from "./routes/users";
@@ -178,6 +179,7 @@ export function createApp(opts: AppOptions = {}): Hono {
   api.route("/inbox", inbox);
   api.route("/workshop", workshop);
   api.route("/settings", settings);
+  api.route("/assist", assist);
   api.route("/customer-care", customerCare);
 
   // ─── Доработка 7 ───

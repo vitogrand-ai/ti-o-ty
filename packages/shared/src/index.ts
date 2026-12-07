@@ -1094,6 +1094,8 @@ export const SETTING_KEYS = {
   notify: "notify",
   /** Параметры онлайн-кассы (54-ФЗ): режим, СНО, ставка НДС */
   fiscal: "fiscal",
+  /** ИИ-помощник и ИИ-дежурный: режим, часы, каналы, база знаний */
+  aiDuty: "aiDuty",
 } as const;
 
 export const companySettings = z.object({
@@ -1671,3 +1673,4 @@ export * from "./dorabotka7";
 
 export * from "./customerCare";
 export * from "./itTickets";
+export * from "./aiAssist";

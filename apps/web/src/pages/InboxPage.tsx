@@ -25,6 +25,8 @@ import {
   useArchiveDeadConversations,
   useChannelsStatus,
   useClients,
+  useAssistDraft,
+  useAssistStatus,
   useConversation,
   useConversations,
   useDeadConversations,
@@ -592,6 +594,8 @@ export function ThreadView({
 }) {
   const convo = useConversation(id);
   const send = useSendMessage();
+  const assist = useAssistStatus();
+  const draft = useAssistDraft();
   const markRead = useMarkRead();
   const hide = useHideConversation();
   const [text, setText] = useState("");
@@ -649,6 +653,31 @@ export function ThreadView({
     c.contactName ||
     handleLabel(c.contactHandle) ||
     "Контакт";
+
+  /**
+   * Черновик от ИИ: попадает в поле ввода, администратор правит и отправляет
+   * сам. Уже набранный текст не затираем без спроса.
+   */
+  const askDraft = async () => {
+    if (draft.isPending) return;
+    if (
+      text.trim() &&
+      !window.confirm("Заменить набранный текст черновиком ИИ?")
+    )
+      return;
+    setNote(undefined);
+    try {
+      const res = await draft.mutateAsync(c.id);
+      setText(res.text);
+      taRef.current?.focus();
+    } catch (error) {
+      setNote(
+        error instanceof Error
+          ? error.message
+          : "Не получилось собрать черновик",
+      );
+    }
+  };
 
   const submit = async () => {
     const t = text.trim();
@@ -836,6 +865,18 @@ export function ThreadView({
             }}
             rows={1}
           />
+          {assist.data?.configured && (
+            <button
+              type="button"
+              className="btn-outline shrink-0 px-3"
+              onClick={() => void askDraft()}
+              disabled={draft.isPending}
+              title="Черновик ответа от ИИ: появится в поле ввода, сам не отправится"
+              aria-label="Черновик ответа от ИИ"
+            >
+              {draft.isPending ? <Spinner className="h-4 w-4" /> : "✨"}
+            </button>
+          )}
           <button
             type="button"
             className="btn-primary shrink-0"

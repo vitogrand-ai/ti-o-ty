@@ -4,6 +4,7 @@ import { log } from "./lib/log";
 import { startLoyaltyJobs } from "./lib/loyaltyJobs";
 import { startNotifyJobs } from "./lib/notify";
 import { startCareJobs } from "./lib/customerCare";
+import { startAiDuty } from "./lib/aiDuty";
 
 // Глобальные точки перехвата: одна упавшая фоновая задача не должна ронять API.
 // Сюда же подключается Sentry/GlitchTip (captureException) при необходимости.
@@ -42,6 +43,11 @@ startConnectors();
 // дешёвое чтение настройки раз в полчаса и ни одного сообщения наружу.
 startNotifyJobs();
 startCareJobs();
+
+// ИИ-дежурный: раз в минуту отвечает клиентам вне рабочих часов. Пока в
+// «Настройках» режим «Выключен» (умолчание), проход — одно чтение настройки.
+// AI_DUTY=0 в окружении глушит его совсем (например, на копии с живыми ключами).
+void startAiDuty();
 
 // Адрес прослушивания. В проде за nginx API слушает только localhost
 // (API_HOST=127.0.0.1) — иначе порт 3002 торчал бы в интернет в обход
