@@ -13,6 +13,7 @@
  *   VK_POLL_SEC    — период опроса в секундах (по умолчанию 20)
  */
 import { ingestIncoming } from "../lib/inbox";
+import { prisma } from "../db";
 import { log } from "../lib/log";
 
 const API = "https://api.vk.com/method";
@@ -54,11 +55,12 @@ async function resolveGroupId(): Promise<string> {
 
 /** Ответ клиенту во ВКонтакте. */
 export async function sendVk(peerId: string, text: string) {
-  await vkCall("messages.send", {
+  const sent = await vkCall<number>("messages.send", {
     peer_id: peerId,
     message: text,
     random_id: String(Date.now() % 2147483647),
   });
+  return { externalId: String(sent) };
 }
 
 // Имена пользователей кэшируем: id → «Имя Фамилия»
@@ -129,19 +131,19 @@ function vkText(msg: any, files: { kind: string }[]): string {
 }
 
 /**
- * Один проход опроса: забираем беседы, где последнее слово за клиентом, и
- * кладём в «Диалоги» его последние сообщения. Берём историю, а не только
+ * Один проход опроса: забираем обе стороны переписки, включая ответы
+ * из приложения ВКонтакте. Берём историю, а не только
  * last_message: между опросами клиент успевает прислать текст и следом фото —
  * при чтении одного last_message фото терялось. Дубли отсекает
  * ingestIncoming по id сообщения.
  */
 const HISTORY_DEPTH = 10;
 
-async function pollOnce(): Promise<number> {
+export async function pollVkOnce(): Promise<number> {
   const group_id = await resolveGroupId();
   const data = await vkCall<any>("messages.getConversations", {
     group_id,
-    filter: "unanswered", // беседы, где последнее слово за клиентом
+    filter: "all",
     count: "50",
     extended: "1",
   });
@@ -153,6 +155,14 @@ async function pollOnce(): Promise<number> {
     const last = item?.last_message;
     const peerId = String(last?.peer_id ?? item?.conversation?.peer?.id ?? "");
     if (!peerId) continue;
+    // Не превращаем давние беседы, которых нет в CRM, в новые заявки.
+    if (last?.date && last.date * 1000 < Date.now() - 7 * 86400000) {
+      const known = await prisma.conversation.findUnique({
+        where: { channel_externalId: { channel: "VK", externalId: peerId } },
+        select: { id: true },
+      });
+      if (!known) continue;
+    }
 
     // История беседы: последние сообщения в хронологическом порядке
     let history: any[] = [];
@@ -170,9 +180,12 @@ async function pollOnce(): Promise<number> {
     }
 
     for (const msg of history) {
-      if (!msg || msg.out) continue; // out = наше исходящее
+      if (!msg) continue;
 
-      const fromId = String(msg.from_id ?? peerId);
+      const direction = msg.out ? "OUT" : "IN";
+      // Автор исходящего — сообщество; контакт всегда остаётся клиентом.
+      const fromId =
+        direction === "OUT" ? peerId : String(msg.from_id ?? peerId);
       const files = vkAttachments(msg);
       const text = vkText(msg, files);
       if (!text && files.length === 0) continue;
@@ -185,6 +198,9 @@ async function pollOnce(): Promise<number> {
         text,
         attachments: files,
         externalMessageId: String(msg.id),
+        direction,
+        sentAt:
+          typeof msg.date === "number" ? new Date(msg.date * 1000) : undefined,
       });
       taken++;
     }
@@ -197,12 +213,17 @@ export function startVkPolling(): void {
   if (!vkConfigured()) return;
 
   const period = Math.max(10, Number(process.env.VK_POLL_SEC) || 20) * 1000;
+  let running = false;
   const tick = async () => {
+    if (running) return;
+    running = true;
     try {
-      await pollOnce();
+      await pollVkOnce();
     } catch (err) {
       // Сетевой сбой или истёкший ключ — сообщаем и ждём следующего круга
       log("error", { event: "vkPollFailed", err: String(err) });
+    } finally {
+      running = false;
     }
   };
 

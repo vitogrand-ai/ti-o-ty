@@ -22,11 +22,10 @@ export const maxConfigured = () =>
   !!process.env.MAX_BOT_TOKEN || wazzupConfigured();
 
 /** Отправка сообщения в чат MAX */
-export async function sendMax(chatId: string, text: string): Promise<void> {
+export async function sendMax(chatId: string, text: string) {
   const target = parseWazzupMaxTarget(chatId);
   if (target) {
-    await sendWazzupMax(target.channelId, target.chatId, text);
-    return;
+    return sendWazzupMax(target.channelId, target.chatId, text);
   }
   const token = process.env.MAX_BOT_TOKEN;
   if (!token) throw new Error("MAX не настроен (MAX_BOT_TOKEN)");
@@ -41,6 +40,8 @@ export async function sendMax(chatId: string, text: string): Promise<void> {
     throw new Error(
       `MAX API ${res.status}: ${await res.text().catch(() => "")}`,
     );
+  const sent = (await res.json()) as { message?: { body?: { mid?: string } } };
+  return { externalId: sent.message?.body?.mid };
 }
 
 /**

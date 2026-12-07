@@ -27,9 +27,11 @@ export async function ingestIncoming(
     direction?: "IN" | "OUT";
     tgBusinessConnId?: string | null;
     edited?: boolean;
+    sentAt?: Date;
   },
 ) {
   const direction = input.direction ?? "IN";
+  const sentAt = input.sentAt ?? new Date();
   // Новый диалог заводит клиента и сделку — но только по первому входящему
   let isNew = false;
   let convo = await prisma.conversation.findUnique({
@@ -67,6 +69,7 @@ export async function ingestIncoming(
         contactName: input.contactName ?? null,
         contactHandle: input.contactHandle ?? null,
         clientId,
+        lastMessageAt: sentAt,
         tgBusinessConnId: input.tgBusinessConnId ?? null,
       },
     });
@@ -100,23 +103,41 @@ export async function ingestIncoming(
     }
   }
 
-  const message = await prisma.message.create({
-    data: {
-      conversationId: convo.id,
-      direction,
-      text: input.text,
-      // Фото и файлы канала — иначе в CRM от сообщения остаётся «[вложение]»
-      attachments: input.attachments?.length ? input.attachments : undefined,
-      externalId: input.externalMessageId ?? null,
-    },
-  });
+  const message = await prisma.message
+    .create({
+      data: {
+        conversationId: convo.id,
+        direction,
+        text: input.text,
+        // Фото и файлы канала — иначе в CRM от сообщения остаётся «[вложение]»
+        attachments: input.attachments?.length ? input.attachments : undefined,
+        externalId: input.externalMessageId ?? null,
+        createdAt: sentAt,
+      },
+    })
+    .catch(async (error: unknown) => {
+      // Вебхук может прийти одновременно с сохранением ответа из CRM.
+      if (
+        input.externalMessageId &&
+        (error as { code?: string })?.code === "P2002"
+      ) {
+        const existing = await prisma.message.findUnique({
+          where: {
+            conversationId_externalId: {
+              conversationId: convo.id,
+              externalId: input.externalMessageId,
+            },
+          },
+        });
+        if (existing) return null;
+      }
+      throw error;
+    });
+  if (!message) return { convo, message: null, duplicate: true as const };
 
   await prisma.conversation.update({
     where: { id: convo.id },
     data: {
-      lastMessageAt: new Date(),
-      lastMessageText: input.text.slice(0, 500),
-      lastDirection: direction,
       // Исходящее из приложения канала не трогает счётчик и архив
       ...(direction === "IN"
         ? { unread: { increment: 1 }, closed: false }
@@ -130,6 +151,15 @@ export async function ingestIncoming(
       input.tgBusinessConnId !== convo.tgBusinessConnId
         ? { tgBusinessConnId: input.tgBusinessConnId }
         : {}),
+    },
+  });
+  // История канала сохраняет исходное время и не вытесняет новые сообщения.
+  await prisma.conversation.updateMany({
+    where: { id: convo.id, lastMessageAt: { lte: sentAt } },
+    data: {
+      lastMessageAt: sentAt,
+      lastMessageText: input.text.slice(0, 500),
+      lastDirection: direction,
     },
   });
 

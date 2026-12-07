@@ -58,7 +58,7 @@ async function getToken(): Promise<string> {
 }
 
 /** Отправка сообщения в чат Авито */
-export async function sendAvito(chatId: string, text: string): Promise<void> {
+export async function sendAvito(chatId: string, text: string) {
   const userId = process.env.AVITO_USER_ID;
   if (!userId) throw new Error("Авито не настроен (AVITO_USER_ID)");
   const token = await getToken();
@@ -77,6 +77,8 @@ export async function sendAvito(chatId: string, text: string): Promise<void> {
     throw new Error(
       `Avito API ${res.status}: ${await res.text().catch(() => "")}`,
     );
+  const sent = (await res.json()) as { id?: string };
+  return { externalId: sent.id };
 }
 
 /** Разбор вебхука Авито (подписка messenger/webhook) — на будущее */
@@ -94,17 +96,19 @@ export async function handleAvitoWebhook(body: unknown): Promise<void> {
       }
     | undefined;
   if (!v?.chat_id) return;
-  // Пропускаем свои же исходящие сообщения
-  if (String(v.author_id) === String(process.env.AVITO_USER_ID)) return;
+  const isOut =
+    !!process.env.AVITO_USER_ID &&
+    String(v.author_id) === process.env.AVITO_USER_ID;
   const text =
     typeof v.content?.text === "string" ? v.content.text : "[вложение]";
   await ingestIncoming({
     channel: "AVITO",
     externalId: String(v.chat_id),
-    contactName: v.author_id ? `Авито · ${v.author_id}` : "Покупатель Авито",
+    contactName: !isOut && v.author_id ? `Авито · ${v.author_id}` : undefined,
     contactHandle: "Авито",
     text,
     externalMessageId: v.id ? String(v.id) : undefined,
+    direction: isOut ? "OUT" : "IN",
   });
 }
 

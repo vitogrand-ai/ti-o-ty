@@ -22,6 +22,15 @@ import { wazzupMaxIncoming } from "../lib/wazzupMax";
 
 const API = "https://api.wazzup24.com/v3";
 
+/** Один id для ответа API и его копии в вебхуке. */
+async function sendMessage(body: Record<string, string>) {
+  const sent = await wazzupCall<{ messageId?: string }>("/message", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  return { externalId: sent?.messageId };
+}
+
 export const wazzupConfigured = () => !!process.env.WAZZUP_API_KEY;
 
 export async function wazzupCall<T = unknown>(
@@ -46,7 +55,9 @@ export async function wazzupCall<T = unknown>(
     try {
       const error = JSON.parse(text)?.error;
       if (typeof error === "string" && /^[A-Z_0-9]+$/.test(error)) code = error;
-    } catch { /* Ответ провайдера может быть HTML. */ }
+    } catch {
+      /* Ответ провайдера может быть HTML. */
+    }
     throw new Error(`Wazzup ${path}: ${res.status} ${code}`.trim());
   }
   // Некоторые ручки (PATCH /webhooks) отвечают голой строкой «OK», а не JSON
@@ -84,7 +95,9 @@ async function resolveChannelId(
   }[transport];
   if (fromEnv) return fromEnv;
   const channels = await wazzupChannels();
-  const hit = channels.find((c) => c.transport === transport && c.state === "active");
+  const hit = channels.find(
+    (c) => c.transport === transport && c.state === "active",
+  );
   if (!hit) throw new Error(`В кабинете Wazzup нет канала ${transport}`);
   return hit.channelId;
 }
@@ -92,14 +105,11 @@ async function resolveChannelId(
 /** Ответ клиенту в WhatsApp. */
 export async function sendWazzup(phone: string, text: string) {
   const channelId = await resolveChannelId("whatsapp");
-  await wazzupCall("/message", {
-    method: "POST",
-    body: JSON.stringify({
-      channelId,
-      chatType: "whatsapp",
-      chatId: phone.replace(/\D/g, ""),
-      text,
-    }),
+  return sendMessage({
+    channelId,
+    chatType: "whatsapp",
+    chatId: phone.replace(/\D/g, ""),
+    text,
   });
 }
 
@@ -109,10 +119,7 @@ export async function sendWazzup(phone: string, text: string) {
  */
 export async function sendWazzupTelegram(chatId: string, text: string) {
   const channelId = await resolveChannelId("tgapi");
-  await wazzupCall("/message", {
-    method: "POST",
-    body: JSON.stringify({ channelId, chatType: "telegram", chatId, text }),
-  });
+  return sendMessage({ channelId, chatType: "telegram", chatId, text });
 }
 
 /** Ответ в MAX через рабочий номер, сохранённый в идентификаторе диалога. */
@@ -121,10 +128,7 @@ export async function sendWazzupMax(
   chatId: string,
   text: string,
 ) {
-  await wazzupCall("/message", {
-    method: "POST",
-    body: JSON.stringify({ channelId, chatType: "max", chatId, text }),
-  });
+  return sendMessage({ channelId, chatType: "max", chatId, text });
 }
 
 /**
@@ -133,10 +137,7 @@ export async function sendWazzupMax(
  */
 export async function sendWazzupInstagram(chatId: string, text: string) {
   const channelId = await resolveChannelId("instagram");
-  await wazzupCall("/message", {
-    method: "POST",
-    body: JSON.stringify({ channelId, chatType: "instagram", chatId, text }),
-  });
+  return sendMessage({ channelId, chatType: "instagram", chatId, text });
 }
 
 /**
@@ -148,7 +149,8 @@ export async function registerWazzupWebhook(): Promise<void> {
   if (!wazzupConfigured()) return;
 
   const secret = process.env.INBOX_WEBHOOK_SECRET ?? "";
-  if (!base || !secret) throw new Error("Для Wazzup нужны PUBLIC_API_URL и INBOX_WEBHOOK_SECRET");
+  if (!base || !secret)
+    throw new Error("Для Wazzup нужны PUBLIC_API_URL и INBOX_WEBHOOK_SECRET");
   const url = `${base.replace(/\/$/, "")}/api/inbox/wazzup${
     secret ? `?secret=${encodeURIComponent(secret)}` : ""
   }`;
@@ -180,14 +182,16 @@ interface WazzupMessage {
   chatId: string;
   chatType: string;
   isEcho?: boolean;
+  isEdited?: boolean;
+  dateTime?: string;
   text?: string;
   contact?: { name?: string; phone?: string; username?: string };
   type?: string;
 }
 
 /**
- * Разбор тела вебхука Wazzup. Свои же исходящие (isEcho) пропускаем — они
- * уже есть в истории CRM. Через один вебхук приходят все каналы кабинета:
+ * Разбор тела вебхука Wazzup. Исходящие (isEcho) сохраняем как OUT, включая
+ * ответы с рабочего телефона. Повторы отсекает id сообщения. Все каналы:
  * WhatsApp кладём как WHATSAPP (ключ — телефон), Telegram — как TELEGRAM
  * с префиксом «wz:» в externalId, чтобы ответ ушёл обратно через Wazzup,
  * а не через Bot API (диалог принадлежит личному аккаунту, не боту).
@@ -197,12 +201,19 @@ export async function handleWazzupWebhook(body: unknown): Promise<number> {
   const updates = (body as { channelsUpdates?: unknown })?.channelsUpdates;
   if (Array.isArray(updates)) {
     for (const update of updates) {
-      if (typeof update?.channelId !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(update.channelId) || typeof update?.state !== "string" || !/^[a-zA-Z][a-zA-Z_]{0,40}$/.test(update.state)) continue;
+      if (
+        typeof update?.channelId !== "string" ||
+        !/^[a-zA-Z0-9-]{1,80}$/.test(update.channelId) ||
+        typeof update?.state !== "string" ||
+        !/^[a-zA-Z][a-zA-Z_]{0,40}$/.test(update.state)
+      )
+        continue;
       log(update.state === "active" ? "info" : "warn", {
         event: "wazzupChannelStateChanged",
         channelId: update.channelId,
         state: update.state,
-        providerTimestamp: typeof update.timestamp === "number" ? update.timestamp : undefined,
+        providerTimestamp:
+          typeof update.timestamp === "number" ? update.timestamp : undefined,
       });
     }
   }
@@ -210,13 +221,20 @@ export async function handleWazzupWebhook(body: unknown): Promise<number> {
   let taken = 0;
 
   for (const m of messages) {
-    if (m.isEcho) continue;
+    const direction = m.isEcho ? ("OUT" as const) : ("IN" as const);
+    const date = m.dateTime ? new Date(m.dateTime) : undefined;
+    const sync = {
+      direction,
+      edited: m.isEdited,
+      sentAt: date && Number.isFinite(date.getTime()) ? date : undefined,
+    };
     const text = m.text ?? `[${m.type ?? "вложение"}]`;
     const chatType = (m.chatType ?? "whatsapp").toLowerCase();
 
     if (chatType === "telegram" || chatType === "tgapi") {
       const phone = (m.contact?.phone ?? "").replace(/\D/g, "");
       await ingestIncoming({
+        ...sync,
         channel: "TELEGRAM",
         externalId: `wz:${m.chatId}`,
         contactName: m.contact?.name ?? (phone ? `+${phone}` : m.chatId),
@@ -226,11 +244,16 @@ export async function handleWazzupWebhook(body: unknown): Promise<number> {
         attachments: providerAttachment(m),
       });
     } else if (chatType === "max") {
-      await ingestIncoming(wazzupMaxIncoming(m));
+      await ingestIncoming({
+        ...wazzupMaxIncoming(m),
+        ...sync,
+        attachments: providerAttachment(m),
+      });
     } else if (chatType === "instagram") {
       // Директ и комментарии под постами Wazzup отдаёт одним чатом; отвечаем
       // тем же chatId, поэтому храним его как есть, без префикса.
       await ingestIncoming({
+        ...sync,
         channel: "INSTAGRAM",
         externalId: m.chatId,
         contactName: m.contact?.name ?? m.chatId,
@@ -244,6 +267,7 @@ export async function handleWazzupWebhook(body: unknown): Promise<number> {
     } else if (chatType === "whatsapp") {
       const phone = (m.contact?.phone ?? m.chatId).replace(/\D/g, "");
       await ingestIncoming({
+        ...sync,
         channel: "WHATSAPP",
         externalId: phone,
         contactName: m.contact?.name ?? `+${phone}`,
@@ -255,6 +279,7 @@ export async function handleWazzupWebhook(body: unknown): Promise<number> {
     } else {
       // Незнакомый транспорт: сохраняем как «другое», чтобы не потерять
       await ingestIncoming({
+        ...sync,
         channel: "OTHER",
         externalId: `wz:${m.chatId}`,
         contactName: m.contact?.name ?? m.chatId,

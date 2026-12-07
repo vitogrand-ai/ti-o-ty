@@ -126,8 +126,7 @@ export async function sendTelegram(chatId: string, text: string) {
   // Диалог, пришедший через Wazzup (externalId «wz:...»), и отвечает через
   // Wazzup: он привязан к личному аккаунту, боту этот чат недоступен.
   if (chatId.startsWith("wz:")) {
-    await sendWazzupTelegram(chatId.slice(3), text);
-    return;
+    return sendWazzupTelegram(chatId.slice(3), text);
   }
 
   // Переписка рабочего аккаунта (Telegram для бизнеса) — отвечаем от его имени
